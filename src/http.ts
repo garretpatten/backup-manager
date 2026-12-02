@@ -2,6 +2,7 @@ import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { URL } from 'node:url';
 import { HttpClient, HttpResponse } from './types.js';
+import { resolveUserAgent } from './user-agent.js';
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
 const DEFAULT_MAX_ATTEMPTS = 3;
@@ -140,7 +141,9 @@ export class NodeHttpClient implements HttpClient {
         path: parsed.pathname + parsed.search,
         method,
         headers: {
-          'User-Agent': 'system-scripts-backup/1.0',
+          // Env override wins over the package default; an explicit header
+          // from the caller still wins over both (spread last below).
+          'User-Agent': resolveUserAgent(process.env),
           Accept: 'application/json',
           ...(body ? { 'Content-Length': Buffer.byteLength(body) } : {}),
           ...headers,
