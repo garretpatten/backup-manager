@@ -1,4 +1,6 @@
 {
+  "name": "backup-manager",
+  "version": "1.0.0",
   "type": "module",
   "engines": {
     "node": ">=24.0.0"

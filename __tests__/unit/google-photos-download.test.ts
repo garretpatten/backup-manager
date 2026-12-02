@@ -1,5 +1,11 @@
-import { TakeoutDownloader } from '../../src/google-photos-download.js';
+import { NodeDownloadTransport, TakeoutDownloader } from '../../src/google-photos-download.js';
 import { MockDownloadTransport, MockLogger, MockMediaFs } from '../test-helpers.js';
+import { DEFAULT_USER_AGENT } from '../../src/user-agent.js';
+import { createServer, IncomingMessage, Server, ServerResponse } from 'node:http';
+import { AddressInfo, Socket } from 'node:net';
+import { mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 
 const URL_1 = 'https://takeout.googleapis.com/download?filename=takeout-001.zip&token=abc';
 const URL_2 = 'https://takeout.googleapis.com/download?filename=takeout-002.zip&token=def';
@@ -154,6 +160,79 @@ describe('TakeoutDownloader', () => {
 
       expect(summary.failed).toBe(1);
       expect(summary.results[0].error).toContain('403');
+    });
+  });
+
+  // Exercises NodeDownloadTransport against a real loopback server so the
+  // User-Agent headers it actually sends are observable (everything offline:
+  // 127.0.0.1, no credentials).
+  describe('NodeDownloadTransport over a loopback server', () => {
+    let server: Server;
+    let baseUrl: string;
+    let tmpDir: string;
+    let handler: (req: IncomingMessage, res: ServerResponse) => void;
+    const sockets = new Set<Socket>();
+
+    beforeAll(async () => {
+      server = createServer((req, res) => handler(req, res));
+      server.on('connection', (socket) => {
+        sockets.add(socket);
+        socket.on('close', () => sockets.delete(socket));
+      });
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      const address = server.address() as AddressInfo;
+      baseUrl = `http://127.0.0.1:${address.port}`;
+      tmpDir = await mkdtemp(path.join(os.tmpdir(), 'download-transport-'));
+    });
+
+    afterAll(async () => {
+      await rm(tmpDir, { recursive: true, force: true });
+      for (const socket of sockets) {
+        socket.destroy();
+      }
+      await new Promise<void>((resolve, reject) => {
+        server.close((error) => (error ? reject(error) : resolve()));
+      });
+    });
+
+    afterEach(() => {
+      handler = () => {};
+    });
+
+    it('sends the default User-Agent on HEAD', async () => {
+      let seenUserAgent = '';
+      handler = (req, res) => {
+        seenUserAgent = String(req.headers['user-agent']);
+        res.end();
+      };
+
+      const transport = new NodeDownloadTransport();
+      await transport.head(`${baseUrl}/slice.zip`);
+
+      expect(seenUserAgent).toBe(DEFAULT_USER_AGENT);
+    });
+
+    it('sends the HTTP_USER_AGENT override on fetch', async () => {
+      let seenUserAgent = '';
+      handler = (req, res) => {
+        seenUserAgent = String(req.headers['user-agent']);
+        res.end('slice-bytes');
+      };
+
+      process.env.HTTP_USER_AGENT = 'contact-agent/2.0 (+https://example.com/me)';
+      try {
+        const transport = new NodeDownloadTransport();
+        const result = await transport.fetchToFile(
+          `${baseUrl}/slice.zip`,
+          path.join(tmpDir, 'slice.zip'),
+          0,
+        );
+        expect(result.statusCode).toBe(200);
+      } finally {
+        delete process.env.HTTP_USER_AGENT;
+      }
+
+      expect(seenUserAgent).toBe('contact-agent/2.0 (+https://example.com/me)');
     });
   });
 });

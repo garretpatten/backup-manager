@@ -1,5 +1,6 @@
 import { HttpAttempt, NodeHttpClient } from '../../src/http.js';
 import { HttpResponse } from '../../src/types.js';
+import { DEFAULT_USER_AGENT } from '../../src/user-agent.js';
 import { createServer, IncomingMessage, Server, ServerResponse } from 'node:http';
 import { AddressInfo, Socket } from 'node:net';
 
@@ -319,8 +320,25 @@ describe('NodeHttpClient', () => {
 
       await new NodeHttpClient().get(`${baseUrl}/data`);
 
-      expect(seenUserAgent).toBe('system-scripts-backup/1.0');
+      expect(seenUserAgent).toBe(DEFAULT_USER_AGENT);
       expect(seenAccept).toBe('application/json');
+    });
+
+    it('sends the HTTP_USER_AGENT override instead of the default', async () => {
+      let seenUserAgent = '';
+      handler = (req, res) => {
+        seenUserAgent = String(req.headers['user-agent']);
+        res.end('ok');
+      };
+
+      process.env.HTTP_USER_AGENT = 'contact-agent/2.0 (+https://example.com/me)';
+      try {
+        await new NodeHttpClient().get(`${baseUrl}/data`);
+      } finally {
+        delete process.env.HTTP_USER_AGENT;
+      }
+
+      expect(seenUserAgent).toBe('contact-agent/2.0 (+https://example.com/me)');
     });
 
     it('rejects when the response stalls past the idle timeout', async () => {

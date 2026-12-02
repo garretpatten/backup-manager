@@ -8,6 +8,7 @@ import path from 'node:path';
 import { Logger } from './types.js';
 import { MediaFs } from './google-photos-media-fs.js';
 import { sanitizeFilename } from './utils.js';
+import { resolveUserAgent } from './user-agent.js';
 
 export const PARTIAL_SUFFIX = '.part';
 export const MAX_ATTEMPTS = 3;
@@ -48,7 +49,7 @@ export class NodeDownloadTransport implements DownloadTransport {
           port: parsed.port,
           path: parsed.pathname + parsed.search,
           method: 'HEAD',
-          headers: { 'User-Agent': 'system-scripts-backup/1.0' },
+          headers: { 'User-Agent': resolveUserAgent(process.env) },
         },
         (res) => {
           res.resume();
@@ -71,7 +72,7 @@ export class NodeDownloadTransport implements DownloadTransport {
     return new Promise((resolve, reject) => {
       const parsed = new URL(url);
       const get = parsed.protocol === 'https:' ? httpsGet : httpGet;
-      const headers: Record<string, string> = { 'User-Agent': 'system-scripts-backup/1.0' };
+      const headers: Record<string, string> = { 'User-Agent': resolveUserAgent(process.env) };
       if (offset > 0) {
         headers.Range = `bytes=${offset}-`;
       }
