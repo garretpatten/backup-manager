@@ -93,16 +93,16 @@ runs Vitest and `tsc --noEmit`.
 
 ## Layout
 
-| Path                                                     | Role                                                     |
-| -------------------------------------------------------- | -------------------------------------------------------- |
-| `src/`                                                   | Backup implementations, API clients, shared helpers      |
-| `__tests__/unit/`                                        | Vitest unit tests with mocked I/O                        |
-| `code/`, `notion/`, `spotify/`, `todoist/`, …            | Thin Bash wrappers around the `src/` entry points        |
-| `run-all.sh`                                             | Orchestrator wrapper (`src/run-all.ts`)                  |
-| `logs/`                                                  | Runtime logs (gitignored)                                |
-| `.env.example`                                           | Documented environment variables                         |
-| `.github/workflows/`                                     | Tests plus quality, security, and CODEOWNERS enforcement |
-| `vitest.config.ts`, `tsconfig.json`, `eslint.config.mjs` | Test, type, and lint configuration                       |
+| Path                                                           | Role                                                     |
+| -------------------------------------------------------------- | -------------------------------------------------------- |
+| `src/`                                                         | Backup implementations, API clients, shared helpers      |
+| `__tests__/unit/`                                              | Vitest unit tests with mocked I/O                        |
+| `code/`, `notion/`, `spotify/`, `todoist/`, `proton-drive/`, … | Thin Bash wrappers around the `src/` entry points        |
+| `run-all.sh`                                                   | Orchestrator wrapper (`src/run-all.ts`)                  |
+| `logs/`                                                        | Runtime logs (gitignored)                                |
+| `.env.example`                                                 | Documented environment variables                         |
+| `.github/workflows/`                                           | Tests plus quality, security, and CODEOWNERS enforcement |
+| `vitest.config.ts`, `tsconfig.json`, `eslint.config.mjs`       | Test, type, and lint configuration                       |
 
 ## Conventions (TypeScript)
 

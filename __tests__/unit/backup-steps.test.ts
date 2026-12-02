@@ -12,6 +12,7 @@ import { GoogleTasksBackup } from '../../src/google-tasks-backup.js';
 import { LocalBackup } from '../../src/local-backup.js';
 import { NotionBackup } from '../../src/notion-backup.js';
 import { ObsidianNotesBackup } from '../../src/obsidian-notes-backup.js';
+import { ProtonDriveUpload } from '../../src/proton-drive-upload.js';
 import { SpotifyBackup } from '../../src/spotify-backup.js';
 import { TodoistBackup } from '../../src/todoist-backup.js';
 import {
@@ -49,6 +50,7 @@ const modulePrototypes = [
   GoogleContactsBackup.prototype,
   SpotifyBackup.prototype,
   TodoistBackup.prototype,
+  ProtonDriveUpload.prototype,
 ] as const;
 
 function step(name: string) {
@@ -328,6 +330,33 @@ describe('orchestratedSteps wiring', () => {
       apiToken: 'td-token',
       homeDir: '/home/user',
       logDir,
+    });
+  });
+
+  it('wires proton-upload from the Proton Drive env with defaults', async () => {
+    await step('proton-upload').run(context);
+
+    expect(capturedConfig(ProtonDriveUpload.prototype)).toEqual({
+      homeDir: '/home/user',
+      logDir,
+      binary: undefined,
+      remoteDir: undefined,
+    });
+  });
+
+  it('wires proton-upload binary and remote dir overrides from the env', async () => {
+    Object.assign(env, {
+      PROTON_DRIVE_BIN: '/usr/local/bin/pd-cli',
+      PROTON_DRIVE_EXPORTS_DIR: '/my-files/Backups',
+    });
+
+    await step('proton-upload').run(context);
+
+    expect(capturedConfig(ProtonDriveUpload.prototype)).toEqual({
+      homeDir: '/home/user',
+      logDir,
+      binary: '/usr/local/bin/pd-cli',
+      remoteDir: '/my-files/Backups',
     });
   });
 

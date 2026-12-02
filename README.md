@@ -71,6 +71,9 @@ logs land in the submodule's `logs/` directory, exactly as before the extraction
 - **Todoist export** (deprecated, disabled by default): every task, project,
   and label as JSON via the REST v1 API, zipped per run and failing loudly
   on fetch errors
+- **Proton Drive upload** (optional, disabled by default): uploads the export
+  archives to an `Exports` folder in Proton Drive via the official Proton
+  Drive CLI, idempotently skipping files that are already uploaded
 - **Orchestration**: `run-all` executes the steps listed in `backups.json`
   sequentially, skips disabled steps and steps missing credentials, and
   reports per-step status with combined logging
@@ -94,6 +97,8 @@ logs land in the submodule's `logs/` directory, exactly as before the extraction
   - `spotify-auth.ts` — Spotify OAuth 2.0 token refresh and one-time
     authorization helper (deprecated)
   - `todoist-backup.ts` — Todoist tasks/projects/labels export (deprecated)
+  - `proton-drive-upload.ts` — Upload export archives to Proton Drive via
+    the official Proton Drive CLI
   - `run-all.ts` — Config-driven orchestrator running the steps listed in
     `backups.json`
   - `status.ts` — Last-run status report for `npm run status`
@@ -138,6 +143,8 @@ logs land in the submodule's `logs/` directory, exactly as before the extraction
   - `spotify-auth.sh` — Thin wrapper around `spotify-auth.ts`
 - **`todoist/`** — Deprecated Todoist backup wrapper
   - `todoist-backup.sh` — Thin wrapper around `todoist-backup.ts`
+- **`proton-drive/`** — Proton Drive upload wrapper
+  - `proton-drive-upload.sh` — Thin wrapper around `proton-drive-upload.ts`
 - **`run-all.sh`** — Thin wrapper around `run-all.ts`
 - **`backups.json`** — Committed orchestrator configuration: the ordered
   list of backup steps and their enable state
@@ -176,6 +183,12 @@ shell entry points are now thin wrappers around the TypeScript implementation.
 **Notion and Google backups also require:**
 
 - `zip`
+
+**Proton Drive upload also requires (optional; only for `npm run
+proton:upload` and `npm run backup:all-with-proton`):**
+
+- the official [Proton Drive CLI](https://proton.me/download/drive/cli)
+  binary on `PATH`, with a one-time `proton-drive auth login`
 
 ### Installing Dependencies
 
@@ -245,6 +258,66 @@ independently of this tool:
 ```bash
 cd ~/Exports/Exports_YYYY-MM-DD && sha256sum -c manifest.sha256
 ```
+
+---
+
+## Proton Drive Upload (`proton-drive/proton-drive-upload.sh`)
+
+Uploads the local export archives to an `Exports` folder at the root of your
+Proton Drive (`/my-files/Exports`) using the official
+[Proton Drive CLI](https://proton.me/blog/proton-drive-cli). This is an
+additive step on top of the backups: the local exports remain where they are
+today, and nothing is uploaded unless you run the upload.
+
+### Proton Drive Upload Features
+
+- Discovers every known export archive in the dated `Exports_*` directories
+  under the export root: `Code-Export_*.zip`, `Notion-Export_*.zip`,
+  `Obsidian-Notes_*.zip`, `Google-Calendar-Export_*.zip`,
+  `Google-Tasks-Export_*.zip`, `Google-Contacts-Export_*.zip`,
+  `Spotify-Export_*.zip`, and `Todoist-Export_*.zip`
+- Uploads them to `/my-files/Exports` in a single CLI invocation when
+  practical, chunked into consecutive invocations for large backlogs
+- Is idempotent: files that already exist at the destination are skipped
+  (`--file-conflict-strategy skip`), so re-runs are cheap no-ops
+- Ensures the destination folder exists (probed via `filesystem info`,
+  created via `filesystem create-folder` when missing), so a fresh account
+  works without a manual web-app step
+- Continues with the remaining files when one upload fails and exits
+  non-zero, so a partial cloud copy is never mistaken for success
+- Exits `0` without uploading anything when no matching export files exist
+
+### Proton Drive Upload Prerequisites
+
+- The official **Proton Drive CLI** binary, downloaded from
+  <https://proton.me/download/drive/cli> and available on `PATH` (or pointed
+  to via `PROTON_DRIVE_BIN`). Runs on macOS, Windows, and Linux.
+- One-time interactive sign-in: `proton-drive auth login` (browser-based;
+  the session is stored in the OS secret store — Keychain on macOS,
+  Credential Manager on Windows, libsecret on Linux).
+- Headless Linux: libsecret needs a secret service (GNOME Keyring/KWallet)
+  and typically a D-Bus session — wrap cron runs in `dbus-run-session --`
+  or use the CLI's `PROTON_DRIVE_CREDENTIALS_STORE=pass` mode.
+
+### Proton Drive Upload Usage
+
+```bash
+# Standalone upload of all discovered export files, any time after a backup
+npm run proton:upload
+
+# Or via the wrapper
+./proton-drive/proton-drive-upload.sh
+```
+
+To run all backups and then upload in one pass, see
+[Run All Backups](#run-all-backups) — `npm run backup:all-with-proton`.
+
+### Proton Drive Upload Output
+
+- **Remote**: `/my-files/Exports` in your Proton Drive (override with
+  `PROTON_DRIVE_EXPORTS_DIR`)
+- **Logs**: `logs/proton-drive-upload-YYYYMMDD-HHMMSS.log`
+- **Errors**: `logs/proton-drive-errors-YYYYMMDD-HHMMSS.log`
 
 ---
 
@@ -457,6 +530,24 @@ EXTERNAL_DRIVE_LABEL=""
 # (default: Exports); ignored when EXTERNAL_DRIVE_LABEL is unset
 EXTERNAL_DRIVE_EXPORT_SUBPATH=""
 ```
+
+### Proton Drive upload
+
+Optional configuration for `npm run proton:upload` and the `proton-upload`
+orchestrated step (see
+[Proton Drive Upload](#proton-drive-upload-proton-driveproton-drive-uploadsh)):
+
+```bash
+# Optional: Proton Drive CLI binary (default: proton-drive on PATH)
+PROTON_DRIVE_BIN="proton-drive"
+
+# Optional: remote upload destination (default: /my-files/Exports)
+PROTON_DRIVE_EXPORTS_DIR="/my-files/Exports"
+```
+
+No tokens or secrets are stored in `.env` — authentication lives in the CLI's
+OS secret store after the one-time `proton-drive auth login`. The local export
+root that is scanned follows `EXPORTS_DIR` (below).
 
 ### Orchestrator
 
@@ -1111,6 +1202,13 @@ npm run backup:all
 npm run backups
 ```
 
+To run all backups **and then upload the exports to Proton Drive** in one
+pass (see [Proton Drive Upload](#proton-drive-upload-proton-driveproton-drive-uploadsh)):
+
+```bash
+npm run backup:all-with-proton
+```
+
 The orchestrator is config-driven: the step list, execution order, and
 enable/disable state come from `backups.json` (below), while each step's
 credentials and module settings come from `.env` and the environment. It runs
@@ -1122,6 +1220,12 @@ mirror cleanup.
 
 ### Orchestrator operability
 
+- **Proton upload override**: `npm run backup:all-with-proton` passes
+  `--upload-proton`, which runs the disabled-by-default `proton-upload`
+  post step on that invocation only — after every backup step, even when
+  some of them failed — and reports it in the summary. The run exits
+  non-zero when any backup failed or the upload failed, so a cron caller
+  can detect an incomplete cloud copy.
 - **Dry-run preflight**: `./run-all.sh --dry-run` (or
   `npm run backup:all -- --dry-run`) lists every step as the run would
   handle it — `WOULD RUN`, `SKIPPED (disabled)`, or `SKIPPED (no
@@ -1181,21 +1285,22 @@ with an `enabled` flag:
 
 ### Orchestrated steps and credentials
 
-The eleven orchestrated steps and the credentials each requires:
+The twelve orchestrated steps and the credentials each requires:
 
-| Step               | Required credentials                                                  |
-| ------------------ | --------------------------------------------------------------------- |
-| `code-local`       | none (`GITHUB_TOKEN` optional for private repositories)               |
-| `code-gitlab`      | `GITLAB_TOKEN`, `GITLAB_NAMESPACE`                                    |
-| `notion`           | `NOTION_API_TOKEN`                                                    |
-| `brave-bookmarks`  | none                                                                  |
-| `chrome-bookmarks` | none                                                                  |
-| `obsidian-notes`   | none                                                                  |
-| `google-calendar`  | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`    |
-| `google-tasks`     | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`    |
-| `google-contacts`  | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`    |
-| `spotify`          | `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`, `SPOTIFY_REFRESH_TOKEN` |
-| `todoist`          | `TODOIST_API_TOKEN`                                                   |
+| Step               | Required credentials                                                   |
+| ------------------ | ---------------------------------------------------------------------- |
+| `code-local`       | none (`GITHUB_TOKEN` optional for private repositories)                |
+| `code-gitlab`      | `GITLAB_TOKEN`, `GITLAB_NAMESPACE`                                     |
+| `notion`           | `NOTION_API_TOKEN`                                                     |
+| `brave-bookmarks`  | none                                                                   |
+| `chrome-bookmarks` | none                                                                   |
+| `obsidian-notes`   | none                                                                   |
+| `google-calendar`  | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`     |
+| `google-tasks`     | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`     |
+| `google-contacts`  | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`     |
+| `spotify`          | `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`, `SPOTIFY_REFRESH_TOKEN`  |
+| `todoist`          | `TODOIST_API_TOKEN`                                                    |
+| `proton-upload`    | none (post step; the CLI binary and its sign-in are the prerequisites) |
 
 The `spotify` and `todoist` steps are deprecated modules: both are
 registered above but ship disabled (`"enabled": false`) in the committed
@@ -1204,6 +1309,14 @@ without checking credentials. Flip the flag in your project-root
 `backups.json` to re-enable either one; the standalone
 `npm run backup:spotify` and `npm run backup:todoist` scripts bypass
 `backups.json` entirely and always run.
+
+The `proton-upload` step also ships disabled. It is the registry's one
+**post step**: it runs after every backup step, even when some of them
+failed, so the exports of the backups that did succeed still reach Proton
+Drive. Plain `npm run backup:all` never uploads anything; the step runs only
+via the `--upload-proton` invocation override (`npm run
+backup:all-with-proton`) or by setting `"enabled": true` for it in your
+project-root `backups.json`.
 
 An enabled step whose credentials are unset or empty is skipped with a
 warning — `SKIPPED (no credentials)` — instead of failing with confusing API
@@ -1293,6 +1406,11 @@ All scripts create detailed logs in `logs/`:
 
 - `todoist-backup-YYYYMMDD-HHMMSS.log`
 - `todoist-errors-YYYYMMDD-HHMMSS.log`
+
+**Proton Drive Upload:**
+
+- `proton-drive-upload-YYYYMMDD-HHMMSS.log`
+- `proton-drive-errors-YYYYMMDD-HHMMSS.log`
 
 **Orchestrator:**
 
@@ -1446,6 +1564,20 @@ Logs include:
     - A failed tasks/projects/labels fetch fails the run by design; review
       `logs/todoist-errors-*.log` for details
 
+24. **Proton Drive: "Proton Drive CLI not usable"**
+    - Install the official CLI from
+      <https://proton.me/download/drive/cli> and put it on `PATH`, or set
+      `PROTON_DRIVE_BIN` to its location in `.env`
+    - Then sign in once interactively: `proton-drive auth login`
+
+25. **Proton Drive: upload fails with an authentication error**
+    - The CLI session has expired or was never created — run
+      `proton-drive auth login` once interactively
+    - On headless Linux, libsecret needs a secret service and a D-Bus
+      session (e.g. wrap the run in `dbus-run-session --`) or use the CLI's
+      `PROTON_DRIVE_CREDENTIALS_STORE=pass` mode
+    - Review `logs/proton-drive-errors-*.log` for details
+
 ### Getting Help
 
 Check the error log files for detailed error messages:
@@ -1490,6 +1622,15 @@ crontab -e
 # needed, after setting their credentials:
 #   npm run backup:spotify   # requires SPOTIFY_* credentials
 #   npm run backup:todoist   # requires TODOIST_API_TOKEN
+
+# Upload all export archives to Proton Drive daily at noon, after the
+# overnight backups (or use backup:all-with-proton for one end-to-end pass):
+0 12 * * * cd /path/to/backup-manager && npm run proton:upload
+# 0 2 * * * cd /path/to/backup-manager && npm run backup:all-with-proton
+#
+# The proton-upload step needs the CLI's secret store; on headless Linux
+# wrap the run in a D-Bus session, e.g.:
+#   dbus-run-session -- npm run proton:upload
 ```
 
 **Note:** When using cron, make sure environment variables are available in
@@ -1548,6 +1689,8 @@ git submodule update --init --recursive
 - [Google People API Documentation](https://developers.google.com/people/api/rest)
 - [Spotify Web API Documentation](https://developer.spotify.com/documentation/web-api)
 - [Todoist API Documentation](https://developer.todoist.com/api/v1)
+- [Proton Drive CLI](https://proton.me/blog/proton-drive-cli) and its
+  [support article](https://proton.me/support/drive-cli)
 - [Git Personal Access Tokens](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/creating-a-personal-access-token)
 - [GitLab Personal Access Tokens](https://docs.gitlab.com/ee/user/profile/personal_access_tokens.html)
 
