@@ -315,6 +315,85 @@ describe('BackupOrchestrator', () => {
       expect(calls).toEqual(['alpha']);
       expect(summaryLines(logger)).toContain('  post-step : SKIPPED (disabled)');
     });
+
+    it('--upload-proton runs the disabled proton-upload step on that invocation', async () => {
+      const calls: string[] = [];
+      const registry = [
+        stubStep('alpha', { calls }),
+        stubStep('proton-upload', { kind: 'post', calls }),
+      ];
+      await fs.writeFile(
+        '/project/backups.json',
+        configJson([
+          { name: 'alpha', enabled: true },
+          { name: 'proton-upload', enabled: false },
+        ]),
+      );
+
+      await new BackupOrchestrator(makeContext(env, fs, logger), registry).run({
+        ...runConfig,
+        uploadProton: true,
+      });
+
+      expect(calls).toEqual(['alpha', 'proton-upload']);
+      expect(summaryLines(logger)).toEqual(['  alpha         : OK', '  proton-upload : OK']);
+      expect(process.exitCode).toBeUndefined();
+    });
+
+    it('--upload-proton still runs after a failed backup and fails the run', async () => {
+      const calls: string[] = [];
+      const registry = [
+        stubStep('alpha', { outcome: 'fail', calls }),
+        stubStep('proton-upload', { kind: 'post', calls }),
+      ];
+      await fs.writeFile(
+        '/project/backups.json',
+        configJson([
+          { name: 'alpha', enabled: true },
+          { name: 'proton-upload', enabled: false },
+        ]),
+      );
+
+      await new BackupOrchestrator(makeContext(env, fs, logger), registry).run({
+        ...runConfig,
+        uploadProton: true,
+      });
+
+      expect(calls).toEqual(['alpha', 'proton-upload']);
+      expect(process.exitCode).toBe(1);
+
+      process.exitCode = undefined;
+    });
+
+    it('reports a failed upload as FAILED in the summary and the run state', async () => {
+      const calls: string[] = [];
+      const registry = [
+        stubStep('alpha', { calls }),
+        stubStep('proton-upload', { kind: 'post', outcome: 'fail', calls }),
+      ];
+      await fs.writeFile(
+        '/project/backups.json',
+        configJson([
+          { name: 'alpha', enabled: true },
+          { name: 'proton-upload', enabled: false },
+        ]),
+      );
+
+      await new BackupOrchestrator(makeContext(env, fs, logger), registry).run({
+        ...runConfig,
+        uploadProton: true,
+      });
+
+      expect(summaryLines(logger)).toContain('  proton-upload : FAILED');
+      expect(process.exitCode).toBe(1);
+      const state = JSON.parse(fs.files.get(`/logs/${LAST_RUN_STATE_FILE}`) ?? '{}');
+      expect(state.steps).toEqual([
+        { name: 'alpha', status: 'ok' },
+        { name: 'proton-upload', status: 'failed' },
+      ]);
+
+      process.exitCode = undefined;
+    });
   });
 
   describe('dry-run preflight', () => {
@@ -706,16 +785,25 @@ describe('orchestratedSteps registry', () => {
     );
   });
 
-  it('ships every step enabled except the deprecated spotify and todoist pair', async () => {
+  it('ships every step enabled except the deprecated pair and the upload post step', async () => {
     const moduleRoot = resolveModuleRoot();
     const { config } = await loadBackupsConfig(new RealFileSystem(), moduleRoot, moduleRoot);
 
-    const deprecated = new Set(['spotify', 'todoist']);
-    expect(config.modules.every((m) => m.enabled === !deprecated.has(m.name))).toBe(true);
+    const disabled = new Set(['spotify', 'todoist', 'proton-upload']);
+    expect(config.modules.every((m) => m.enabled === !disabled.has(m.name))).toBe(true);
   });
 
-  it('runs every step as a backup by default', () => {
-    expect(orchestratedSteps.every((step) => (step.kind ?? 'backup') === 'backup')).toBe(true);
+  it('ships exactly one post step: proton-upload', () => {
+    const post = orchestratedSteps.filter((step) => step.kind === 'post');
+    expect(post.map((step) => step.name)).toEqual(['proton-upload']);
+  });
+
+  it('runs every other step as a backup by default', () => {
+    expect(
+      orchestratedSteps
+        .filter((step) => step.name !== 'proton-upload')
+        .every((step) => (step.kind ?? 'backup') === 'backup'),
+    ).toBe(true);
   });
 
   it('requires GitLab and Notion credentials for those steps', () => {

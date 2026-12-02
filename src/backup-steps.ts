@@ -10,6 +10,7 @@ import { GoogleOAuthCredentials } from './google-auth.js';
 import { LocalBackup, LocalBackupConfig } from './local-backup.js';
 import { NotionBackup, NotionBackupConfig } from './notion-backup.js';
 import { ObsidianNotesBackup, ObsidianNotesBackupConfig } from './obsidian-notes-backup.js';
+import { ProtonDriveUpload, ProtonDriveUploadConfig } from './proton-drive-upload.js';
 import { SpotifyBackup, SpotifyBackupConfig } from './spotify-backup.js';
 import { SpotifyOAuthCredentials } from './spotify-auth.js';
 import { TodoistBackup, TodoistBackupConfig } from './todoist-backup.js';
@@ -23,6 +24,9 @@ import path from 'node:path';
  * never starved by an earlier failure.
  */
 export type BackupStepKind = 'backup' | 'post';
+
+/** Registry name of the Proton Drive upload post step. */
+export const PROTON_UPLOAD_STEP = 'proton-upload';
 
 /**
  * One orchestrated backup as data: its registry name, the credentials that
@@ -79,7 +83,11 @@ function spotifyCredentials(env: NodeJS.ProcessEnv): SpotifyOAuthCredentials {
  * `npm run backup:code-gitlab-cleanup`. spotify and todoist are registered
  * but ship disabled: both modules are deprecated ports kept runnable
  * standalone (`npm run backup:spotify`, `npm run backup:todoist`) for the
- * day they are needed again.
+ * day they are needed again. proton-upload is the registry's one post step
+ * and also ships disabled: it uploads the export archives to Proton Drive,
+ * running after every backup step even when some of them failed, and is
+ * switched on per invocation with `--upload-proton` (as
+ * `npm run backup:all-with-proton` does) or by enabling it in backups.json.
  */
 export const orchestratedSteps: readonly BackupStepDescriptor[] = [
   {
@@ -224,6 +232,19 @@ export const orchestratedSteps: readonly BackupStepDescriptor[] = [
         logDir: logDir(),
       };
       await new TodoistBackup(context).run(config);
+    },
+  },
+  {
+    name: 'proton-upload',
+    kind: 'post',
+    run: async (context) => {
+      const config: ProtonDriveUploadConfig = {
+        homeDir: homeDir(context.env),
+        logDir: logDir(),
+        binary: context.env.PROTON_DRIVE_BIN || undefined,
+        remoteDir: context.env.PROTON_DRIVE_EXPORTS_DIR || undefined,
+      };
+      await new ProtonDriveUpload(context).run(config);
     },
   },
 ];

@@ -1,6 +1,6 @@
 import { createBackupContext, resolveModuleRoot, resolveProjectRoot } from './backup-context.js';
 import { BackupConfigError, ResolvedBackupsConfig, loadBackupsConfig } from './backup-config.js';
-import { BackupStepDescriptor, orchestratedSteps } from './backup-steps.js';
+import { BackupStepDescriptor, orchestratedSteps, PROTON_UPLOAD_STEP } from './backup-steps.js';
 import { FileLogger } from './logger.js';
 import {
   LAST_RUN_STATE_FILE,
@@ -28,6 +28,12 @@ interface RunAllConfig {
    * the preflight's job.
    */
   dryRun?: boolean;
+  /**
+   * Per-invocation override that runs the `proton-upload` post step even
+   * though it ships disabled in backups.json. Set by
+   * `npm run backup:all-with-proton`.
+   */
+  uploadProton?: boolean;
 }
 
 /** What the preflight predicts for one step: it will run, or why not. */
@@ -67,7 +73,7 @@ export class BackupOrchestrator {
     // must fail loudly without starting a partial run, and without taking
     // the run lock or writing any state.
     const backups = await loadBackupsConfig(this.context.fs, config.projectRoot, config.moduleRoot);
-    const plan = this.buildPlan(backups);
+    const plan = this.overrideUploadProton(this.buildPlan(backups), config.uploadProton === true);
 
     if (config.dryRun) {
       this.preview(plan);
@@ -137,6 +143,20 @@ export class BackupOrchestrator {
     } finally {
       await lock.release();
     }
+  }
+
+  /**
+   * `--upload-proton` runs the `proton-upload` step on this invocation even
+   * though it ships disabled in backups.json — an override of the enable
+   * state, not a config change, so the committed default stays "off".
+   */
+  private overrideUploadProton(plan: StepPlanEntry[], enabled: boolean): StepPlanEntry[] {
+    if (!enabled) {
+      return plan;
+    }
+    return plan.map((entry) =>
+      entry.step.name === PROTON_UPLOAD_STEP ? { ...entry, enabled: true } : entry,
+    );
   }
 
   /**
@@ -245,6 +265,7 @@ async function main(): Promise<void> {
     projectRoot: resolveProjectRoot(),
     moduleRoot: resolveModuleRoot(),
     dryRun: process.argv.includes('--dry-run'),
+    uploadProton: process.argv.includes('--upload-proton'),
   };
 
   await new BackupOrchestrator(context).run(config);

@@ -22,14 +22,23 @@ export function resolveExternalDriveLabel(env?: NodeJS.ProcessEnv): string | nul
   return label ? label : null;
 }
 
+/**
+ * Local export root under which dated `Exports_*` directories are created:
+ * `~/Exports` by default, relocated by `EXPORTS_DIR` (absolute or
+ * `~`-relative). Consumers of individual archives, such as the Proton Drive
+ * upload, scan this root for every dated directory.
+ */
+export function resolveLocalExportsRoot(homeDir: string, env?: NodeJS.ProcessEnv): string {
+  const override = env?.[LOCAL_EXPORTS_DIR_ENV]?.trim();
+  return override ? expandTilde(override, homeDir) : path.join(homeDir, 'Exports');
+}
+
 export function resolveLocalExportDir(
   homeDir: string,
   date: Date,
   env?: NodeJS.ProcessEnv,
 ): string {
-  const override = env?.[LOCAL_EXPORTS_DIR_ENV]?.trim();
-  const root = override ? expandTilde(override, homeDir) : path.join(homeDir, 'Exports');
-  return path.join(root, formatExportDirName(date));
+  return path.join(resolveLocalExportsRoot(homeDir, env), formatExportDirName(date));
 }
 
 function expandTilde(input: string, homeDir: string): string {
