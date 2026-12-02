@@ -14,6 +14,26 @@ export interface ObsidianNotesBackupConfig {
 }
 
 const DEFAULT_SOURCE_DIR = 'Notes';
+export const OBSIDIAN_NOTES_DIR_ENV = 'OBSIDIAN_NOTES_DIR';
+
+/**
+ * Vault directory to back up: `~/Notes` by default, relocated by
+ * `OBSIDIAN_NOTES_DIR` (absolute or `~`-relative).
+ */
+export function resolveObsidianSourceDir(homeDir: string, env?: NodeJS.ProcessEnv): string {
+  const override = env?.[OBSIDIAN_NOTES_DIR_ENV]?.trim();
+  return override ? expandTilde(override, homeDir) : path.join(homeDir, DEFAULT_SOURCE_DIR);
+}
+
+function expandTilde(input: string, homeDir: string): string {
+  if (input === '~') {
+    return homeDir;
+  }
+  if (input.startsWith('~/')) {
+    return path.join(homeDir, input.slice(2));
+  }
+  return input;
+}
 
 interface FileEntry {
   sourcePath: string;
@@ -123,6 +143,10 @@ async function main(): Promise<void> {
   const config: ObsidianNotesBackupConfig = {
     homeDir: process.env.HOME || process.env.USERPROFILE || '.',
     logDir: path.join(resolveModuleRoot(), 'logs'),
+    sourceDir: resolveObsidianSourceDir(
+      process.env.HOME || process.env.USERPROFILE || '.',
+      process.env,
+    ),
   };
 
   await new ObsidianNotesBackup(context).run(config);
