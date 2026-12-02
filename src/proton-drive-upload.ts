@@ -51,7 +51,7 @@ export interface ProtonDriveUploadConfig {
  * (an external, user-installed binary, like `git` or `zip`). Discovery scans
  * the local export root (`~/Exports` or `EXPORTS_DIR`) for every dated
  * `Exports_*` directory and collects the known archive zips; the upload is
- * idempotent because the CLI runs with `--conflict-strategy skip`, so
+ * idempotent because the CLI runs with `--file-conflict-strategy skip`, so
  * already-uploaded files are cheap no-ops on re-runs. Local exports stay
  * untouched — this module is additive, never a relocation.
  */
@@ -84,6 +84,7 @@ export class ProtonDriveUpload {
     logger.info(`Discovered ${files.length} export file(s) to sync`);
 
     const chunkSize = config.maxFilesPerCommand ?? DEFAULT_MAX_FILES_PER_COMMAND;
+    await this.ensureRemoteDir(binary, remoteDir, logger);
     await this.uploadAll(binary, remoteDir, files, chunkSize, logger);
 
     logger.success(
@@ -120,6 +121,38 @@ export class ProtonDriveUpload {
   }
 
   /**
+   * Confirms the destination folder exists in Proton Drive before uploading
+   * (the CLI does not auto-create a missing upload parent). Probes it with
+   * `filesystem info` and creates it via `filesystem create-folder` when
+   * missing, so a fresh account works without a manual web-app step. An
+   * auth failure surfaces from either command and is reported by the
+   * upload's error handling.
+   */
+  private async ensureRemoteDir(binary: string, remoteDir: string, logger: Logger): Promise<void> {
+    logger.info(`Checking remote directory: ${remoteDir}`);
+    const info = await this.context.runner.run(binary, ['filesystem', 'info', remoteDir]);
+    if (info.exitCode === 0) {
+      return;
+    }
+    const parent = path.posix.dirname(remoteDir);
+    const name = path.posix.basename(remoteDir);
+    logger.info(`Remote directory missing; creating: ${remoteDir}`);
+    const created = await this.context.runner.run(binary, [
+      'filesystem',
+      'create-folder',
+      parent,
+      name,
+    ]);
+    if (created.exitCode !== 0) {
+      const detail = created.stderr || created.stdout || `exit code ${created.exitCode}`;
+      const hint = isAuthFailure(detail)
+        ? ` The CLI session may be signed out; run "${binary} auth login" once interactively.`
+        : '';
+      logger.fatal(`Failed to create remote directory ${remoteDir}: ${detail}.${hint}`);
+    }
+  }
+
+  /**
    * Collects the known archive zips from every dated `Exports_*` directory
    * under the export root. Only files are considered — notably the
    * `Code-Export_YYYY-MM-DD/` unpacked directory and `manifest.sha256` are
@@ -150,10 +183,13 @@ export class ProtonDriveUpload {
 
   /**
    * Uploads the discovered files in chunks of at most `chunkSize` paths per
-   * CLI invocation. A failed chunk is logged and the remaining chunks still
-   * upload — one bad file must not starve the rest of the cloud copy — and
-   * any failure ultimately throws so the step (and the orchestrated run)
-   * exits non-zero.
+   * CLI invocation. The shipped CLI takes several local paths followed by
+   * the destination parent and skips conflicts via
+   * `--file-conflict-strategy skip` (files with identical content are
+   * skipped automatically), which makes re-runs idempotent. A failed chunk
+   * is logged and the remaining chunks still upload — one bad file must not
+   * starve the rest of the cloud copy — and any failure ultimately throws
+   * so the step (and the orchestrated run) exits non-zero.
    */
   private async uploadAll(
     binary: string,
@@ -170,7 +206,7 @@ export class ProtonDriveUpload {
         'upload',
         ...chunk,
         remoteDir,
-        '--conflict-strategy',
+        '--file-conflict-strategy',
         'skip',
       ]);
       if (result.exitCode !== 0) {

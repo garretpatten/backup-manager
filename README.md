@@ -279,7 +279,10 @@ today, and nothing is uploaded unless you run the upload.
 - Uploads them to `/my-files/Exports` in a single CLI invocation when
   practical, chunked into consecutive invocations for large backlogs
 - Is idempotent: files that already exist at the destination are skipped
-  (`--conflict-strategy skip`), so re-runs are cheap no-ops
+  (`--file-conflict-strategy skip`), so re-runs are cheap no-ops
+- Ensures the destination folder exists (probed via `filesystem info`,
+  created via `filesystem create-folder` when missing), so a fresh account
+  works without a manual web-app step
 - Continues with the remaining files when one upload fails and exits
   non-zero, so a partial cloud copy is never mistaken for success
 - Exits `0` without uploading anything when no matching export files exist
@@ -295,9 +298,6 @@ today, and nothing is uploaded unless you run the upload.
 - Headless Linux: libsecret needs a secret service (GNOME Keyring/KWallet)
   and typically a D-Bus session — wrap cron runs in `dbus-run-session --`
   or use the CLI's `PROTON_DRIVE_CREDENTIALS_STORE=pass` mode.
-- The destination folder: the CLI does not document auto-creating a missing
-  remote folder, so create `Exports` once in the Proton Drive web app (or
-  confirm the first upload creates it on your CLI version).
 
 ### Proton Drive Upload Usage
 

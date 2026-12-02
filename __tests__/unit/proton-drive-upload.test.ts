@@ -50,7 +50,9 @@ describe('ProtonDriveUpload', () => {
   }
 
   function uploadCommands(): Array<{ command: string; args: string[] }> {
-    return runner.commands.filter((call) => call.args[0] === 'filesystem');
+    return runner.commands.filter(
+      (call) => call.args[0] === 'filesystem' && call.args[1] === 'upload',
+    );
   }
 
   beforeEach(() => {
@@ -82,7 +84,7 @@ describe('ProtonDriveUpload', () => {
         `${DAY_DIR}/Google-Contacts-Export_2026-01-01.zip`,
         `${DAY_DIR}/Notion-Export_2026-01-01.zip`,
         '/my-files/Exports',
-        '--conflict-strategy',
+        '--file-conflict-strategy',
         'skip',
       ]);
       expect(process.exitCode).toBeUndefined();
@@ -132,6 +134,58 @@ describe('ProtonDriveUpload', () => {
   });
 
   describe('CLI invocation', () => {
+    it('ensures the destination folder exists before uploading', async () => {
+      await fs.mkdir(DAY_DIR, { recursive: true });
+      await fs.writeFile(`${DAY_DIR}/Code-Export_2026-01-01.zip`, 'zip');
+      runner.setResponse('proton-drive', ['filesystem', 'info', '/my-files/Exports'], {
+        stdout: 'not found',
+        stderr: '',
+        exitCode: 1,
+      });
+
+      await new ProtonDriveUpload(makeContext()).run(makeConfig());
+
+      expect(
+        runner.commands.some(
+          (call) =>
+            call.command === 'proton-drive' &&
+            call.args[0] === 'filesystem' &&
+            call.args[1] === 'create-folder' &&
+            call.args[2] === '/my-files' &&
+            call.args[3] === 'Exports',
+        ),
+      ).toBe(true);
+    });
+
+    it('does not create the destination folder when it already exists', async () => {
+      await fs.mkdir(DAY_DIR, { recursive: true });
+      await fs.writeFile(`${DAY_DIR}/Code-Export_2026-01-01.zip`, 'zip');
+
+      await new ProtonDriveUpload(makeContext()).run(makeConfig());
+
+      expect(runner.commands.some((call) => call.args[1] === 'create-folder')).toBe(false);
+    });
+
+    it('fails with an auth hint when the destination folder cannot be created', async () => {
+      await fs.mkdir(DAY_DIR, { recursive: true });
+      await fs.writeFile(`${DAY_DIR}/Code-Export_2026-01-01.zip`, 'zip');
+      runner.setResponse('proton-drive', ['filesystem', 'info', '/my-files/Exports'], {
+        stdout: '',
+        stderr: '',
+        exitCode: 1,
+      });
+      runner.setResponse('proton-drive', ['filesystem', 'create-folder', '/my-files', 'Exports'], {
+        stdout: '',
+        stderr: 'Error: not authenticated',
+        exitCode: 1,
+      });
+
+      await expect(new ProtonDriveUpload(makeContext()).run(makeConfig())).rejects.toThrow(
+        /Failed to create remote directory.*not authenticated.*auth login/,
+      );
+      expect(uploadCommands()).toEqual([]);
+    });
+
     it('chunks large discoveries into consecutive invocations', async () => {
       await fs.mkdir(DAY_DIR, { recursive: true });
       await fs.writeFile(`${DAY_DIR}/Code-Export_2026-01-01.zip`, 'zip');
@@ -148,7 +202,7 @@ describe('ProtonDriveUpload', () => {
         `${DAY_DIR}/Code-Export_2026-01-01.zip`,
         `${DAY_DIR}/Notion-Export_2026-01-01.zip`,
         '/my-files/Exports',
-        '--conflict-strategy',
+        '--file-conflict-strategy',
         'skip',
       ]);
       expect(uploads[1].args.slice(2, 3)).toEqual([`${DAY_DIR}/Obsidian-Notes_2026-01-01.zip`]);
@@ -209,7 +263,7 @@ describe('ProtonDriveUpload', () => {
           'upload',
           `${DAY_DIR}/Code-Export_2026-01-01.zip`,
           '/my-files/Exports',
-          '--conflict-strategy',
+          '--file-conflict-strategy',
           'skip',
         ],
         {
@@ -239,7 +293,7 @@ describe('ProtonDriveUpload', () => {
           'upload',
           `${DAY_DIR}/Code-Export_2026-01-01.zip`,
           '/my-files/Exports',
-          '--conflict-strategy',
+          '--file-conflict-strategy',
           'skip',
         ],
         {
