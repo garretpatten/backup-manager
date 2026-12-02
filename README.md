@@ -59,7 +59,8 @@ logs land in the submodule's `logs/` directory, exactly as before the extraction
   folders mirroring the workspace, zipped per run
 - **Browser bookmarks**: Brave and Chrome bookmarks converted to Netscape HTML with
   dated JSON copies
-- **Obsidian notes**: the `~/Notes/` vault zipped with its folder structure intact
+- **Obsidian notes**: the Obsidian vault (default `~/Notes/`, configurable via
+  `OBSIDIAN_NOTES_DIR`) zipped with its folder structure intact
 - **Google Calendar, Tasks, and Contacts**: complete JSON exports via read-only
   OAuth scopes, zipped per run, with a one-time interactive authorization flow that
   stores the refresh token for unattended runs
@@ -800,24 +801,32 @@ npm run backup:chrome-bookmarks
 
 ## Obsidian Notes Export (`obsidian-notes/obsidian-notes-backup.sh`)
 
-Backs up the Obsidian notes vault stored at `~/Notes/`.
+Backs up the Obsidian notes vault, which defaults to `~/Notes/` and can be
+relocated via `OBSIDIAN_NOTES_DIR`.
 
 ### Obsidian Notes Export Features
 
-- Copies the entire `~/Notes/` directory preserving folder structure
+- Copies the entire vault directory preserving folder structure
 - Creates a zip backup: `~/Exports/Exports_YYYY-MM-DD/Obsidian-Notes_YYYY-MM-DD.zip`
-- Exits gracefully with a helpful message when `~/Notes/` is not found
+- Exits gracefully with a helpful message when the vault is not found
 
 ### Obsidian Notes Export Requirements
 
-The Obsidian notes vault must be located at:
+The Obsidian notes vault defaults to:
 
 ```text
 $HOME/Notes/
 ```
 
-If that directory is not found, the script logs a warning and exits without
-creating an archive.
+To point the backup at a vault stored elsewhere, set `OBSIDIAN_NOTES_DIR` in
+`.env` to an absolute path or a `~`-relative path:
+
+```text
+OBSIDIAN_NOTES_DIR="~/Documents/MyVault"
+```
+
+If the configured directory is not found, the script logs a warning naming the
+configured path and exits without creating an archive.
 
 ### Obsidian Notes Export Usage
 
@@ -1577,6 +1586,13 @@ Logs include:
       session (e.g. wrap the run in `dbus-run-session --`) or use the CLI's
       `PROTON_DRIVE_CREDENTIALS_STORE=pass` mode
     - Review `logs/proton-drive-errors-*.log` for details
+
+26. **Obsidian Notes: "Obsidian notes directory not found"**
+    - The backup looks for the vault at `~/Notes/` unless `OBSIDIAN_NOTES_DIR`
+      is set in `.env`
+    - Set `OBSIDIAN_NOTES_DIR` in `.env` to an absolute path or a `~`-relative
+      path pointing at your vault
+    - Make sure the configured directory exists and is readable
 
 ### Getting Help
 

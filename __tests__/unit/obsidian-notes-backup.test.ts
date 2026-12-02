@@ -1,4 +1,8 @@
-import { ObsidianNotesBackup, ObsidianNotesBackupConfig } from '../../src/obsidian-notes-backup.js';
+import {
+  ObsidianNotesBackup,
+  ObsidianNotesBackupConfig,
+  resolveObsidianSourceDir,
+} from '../../src/obsidian-notes-backup.js';
 import { resetExternalDriveMountCache } from '../../src/export-dir.js';
 import { BackupContext, FileSystem } from '../../src/types.js';
 import {
@@ -224,6 +228,42 @@ describe('ObsidianNotesBackup', () => {
     ).toBe(true);
   });
 
+  it('warns with the configured path when the source directory does not exist', async () => {
+    const config: ObsidianNotesBackupConfig = {
+      homeDir: '/home/user',
+      logDir: '/logs',
+      sourceDir: '/home/user/Vault',
+    };
+
+    await new ObsidianNotesBackup(context).run(config);
+
+    expect(archive.calls).toHaveLength(0);
+    expect(
+      logger.messages.some(
+        (m) =>
+          m.level === 'WARN' &&
+          m.message.includes('Obsidian notes directory not found: /home/user/Vault'),
+      ),
+    ).toBe(true);
+  });
+
+  it('backs up a vault at an overridden location', async () => {
+    const homeDir = '/home/user';
+    fs.directories.add(`${homeDir}/Vaults/Personal`);
+    fs.files.set(`${homeDir}/Vaults/Personal/Inbox.md`, '# Inbox\n');
+
+    const config: ObsidianNotesBackupConfig = {
+      homeDir,
+      logDir: '/logs',
+      sourceDir: `${homeDir}/Vaults/Personal`,
+    };
+
+    await new ObsidianNotesBackup(context).run(config);
+
+    expect(fs.files.get('/home/user/Obsidian-Notes_2024-06-15/Inbox.md')).toBe('# Inbox\n');
+    expect(archive.calls).toHaveLength(1);
+  });
+
   it('fails when zip is not installed', async () => {
     runner.setResponse('zip', ['--version'], { stdout: '', stderr: 'not found', exitCode: 127 });
 
@@ -238,5 +278,42 @@ describe('ObsidianNotesBackup', () => {
     await expect(new ObsidianNotesBackup(context).run(config)).rejects.toThrow(
       'Missing required dependency: zip',
     );
+  });
+});
+
+describe('resolveObsidianSourceDir', () => {
+  it('defaults to ~/Notes when the env var is unset', () => {
+    expect(resolveObsidianSourceDir('/home/user', {})).toBe('/home/user/Notes');
+    expect(resolveObsidianSourceDir('/home/user', { OBSIDIAN_NOTES_DIR: '' })).toBe(
+      '/home/user/Notes',
+    );
+    expect(resolveObsidianSourceDir('/home/user', { OBSIDIAN_NOTES_DIR: '  ' })).toBe(
+      '/home/user/Notes',
+    );
+  });
+
+  it('uses an absolute path from the env var as-is', () => {
+    expect(
+      resolveObsidianSourceDir('/home/user', {
+        OBSIDIAN_NOTES_DIR: '/mnt/vault/Obsidian',
+      }),
+    ).toBe('/mnt/vault/Obsidian');
+  });
+
+  it('expands ~-relative paths from the env var', () => {
+    expect(resolveObsidianSourceDir('/home/user', { OBSIDIAN_NOTES_DIR: '~' })).toBe('/home/user');
+    expect(
+      resolveObsidianSourceDir('/home/user', {
+        OBSIDIAN_NOTES_DIR: '~/Documents/Vault',
+      }),
+    ).toBe('/home/user/Documents/Vault');
+  });
+
+  it('trims surrounding whitespace from the env var', () => {
+    expect(
+      resolveObsidianSourceDir('/home/user', {
+        OBSIDIAN_NOTES_DIR: '  /mnt/vault  ',
+      }),
+    ).toBe('/mnt/vault');
   });
 });
