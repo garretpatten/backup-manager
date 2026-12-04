@@ -162,9 +162,7 @@ describe('ObsidianNotesBackup', () => {
     }).run(config);
 
     expect(
-      fs.files.get(
-        '/Volumes/Backup Drive/Exports/Exports_2024-06-15/Obsidian-Notes_2024-06-15.zip',
-      ),
+      fs.files.get('/Volumes/Backup Drive/Garret/Exports/Obsidian/Obsidian-Notes_2024-06-15.zip'),
     ).toBe('zip-content');
     expect(
       logger.messages.some((m) => m.level === 'WARN' && m.message.includes('external drive')),

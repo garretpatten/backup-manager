@@ -6,13 +6,15 @@ import {
   formatExportDirName,
   moveZipToExportDir,
   resetExternalDriveMountCache,
-  resolveDriveExportDir,
+  resolveDriveExportRoot,
+  resolveDriveServiceExportDir,
   resolveExternalDriveLabel,
   resolveExternalDriveMount,
   resolveLocalExportDir,
   storeArchive,
   writeArchiveManifest,
 } from '../../src/export-dir.js';
+import { driveServiceFolderFor, serviceFolderFor } from '../../src/service-folders.js';
 import { MockFileSystem, MockLogger } from '../test-helpers.js';
 
 describe('export-dir helpers', () => {
@@ -126,23 +128,69 @@ describe('export-dir helpers', () => {
     });
   });
 
-  describe('resolveDriveExportDir', () => {
-    it('places the dated export dir under an Exports subpath on the drive', () => {
-      expect(resolveDriveExportDir('/run/media/garret/Backup Drive', date)).toBe(
-        '/run/media/garret/Backup Drive/Exports/Exports_2024-06-15',
+  describe('resolveDriveExportRoot', () => {
+    it('resolves the exports root under the default Garret/Exports subpath', () => {
+      expect(resolveDriveExportRoot('/run/media/garret/Backup Drive')).toBe(
+        '/run/media/garret/Backup Drive/Garret/Exports',
       );
     });
 
     it('keeps the default drive subpath free of personal values', () => {
-      expect(DEFAULT_DRIVE_EXPORTS_SUBPATH).toEqual(['Exports']);
+      expect(DEFAULT_DRIVE_EXPORTS_SUBPATH).toEqual(['Garret', 'Exports']);
     });
 
     it('honors an env override for the drive subpath', () => {
       expect(
-        resolveDriveExportDir('/run/media/garret/Backup Drive', date, {
+        resolveDriveExportRoot('/run/media/garret/Backup Drive', {
           EXTERNAL_DRIVE_EXPORT_SUBPATH: 'Backup/Archives',
         }),
-      ).toBe('/run/media/garret/Backup Drive/Backup/Archives/Exports_2024-06-15');
+      ).toBe('/run/media/garret/Backup Drive/Backup/Archives');
+    });
+
+    it('tolerates leading and trailing slashes in the override', () => {
+      expect(
+        resolveDriveExportRoot('/run/media/garret/Backup Drive', {
+          EXTERNAL_DRIVE_EXPORT_SUBPATH: '/Garret/Exports/',
+        }),
+      ).toBe('/run/media/garret/Backup Drive/Garret/Exports');
+    });
+  });
+
+  describe('resolveDriveServiceExportDir', () => {
+    it('places a service folder under the drive exports root', () => {
+      expect(
+        resolveDriveServiceExportDir('/run/media/garret/Backup Drive', 'Google Calendar'),
+      ).toBe('/run/media/garret/Backup Drive/Garret/Exports/Google Calendar');
+    });
+
+    it('honors an env override for the drive subpath', () => {
+      expect(
+        resolveDriveServiceExportDir('/run/media/garret/Backup Drive', 'Notion', {
+          EXTERNAL_DRIVE_EXPORT_SUBPATH: 'Backup/Archives',
+        }),
+      ).toBe('/run/media/garret/Backup Drive/Backup/Archives/Notion');
+    });
+  });
+
+  describe('service folder routing', () => {
+    it('maps every archive prefix to its service folder', () => {
+      expect(serviceFolderFor('Code-Export_2024-06-15.zip')).toBe('Code');
+      expect(serviceFolderFor('Notion-Export_2024-06-15.zip')).toBe('Notion');
+      expect(serviceFolderFor('Obsidian-Notes_2024-06-15.zip')).toBe('Obsidian');
+      expect(serviceFolderFor('Google-Calendar-Export_2024-06-15.zip')).toBe('Google Calendar');
+      expect(serviceFolderFor('Google-Tasks-Export_2024-06-15.zip')).toBe('Google Tasks');
+      expect(serviceFolderFor('Google-Contacts-Export_2024-06-15.zip')).toBe('Google Contacts');
+      expect(serviceFolderFor('Spotify-Export_2024-06-15.zip')).toBe('Spotify');
+      expect(serviceFolderFor('Todoist-Export_2024-06-15.zip')).toBe('Todoist');
+      expect(serviceFolderFor('Unknown_2024-06-15.zip')).toBeUndefined();
+      expect(serviceFolderFor('stray-notes.txt')).toBeUndefined();
+    });
+
+    it('routes bookmark exports to the Bookmarks folder on the drive', () => {
+      expect(driveServiceFolderFor('chrome-bookmarks_2024-06-15.json')).toBe('Bookmarks');
+      expect(driveServiceFolderFor('brave-bookmarks_2024-06-15.html')).toBe('Bookmarks');
+      expect(driveServiceFolderFor('Notion-Export_2024-06-15.zip')).toBe('Notion');
+      expect(driveServiceFolderFor('stray-notes.txt')).toBeUndefined();
     });
   });
 
@@ -253,30 +301,24 @@ describe('export-dir helpers', () => {
       resetExternalDriveMountCache();
     });
 
-    it('copies every export file into the drive export dir when a labeled drive is mounted', async () => {
+    it('copies bookmark exports into the Bookmarks folder when a labeled drive is mounted', async () => {
       fs.directories.add('/Volumes/Backup Drive');
       fs.files.set('/home/user/Exports/Exports_2024-06-15/brave-bookmarks_2024-06-15.html', 'html');
       fs.files.set('/home/user/Exports/Exports_2024-06-15/brave-bookmarks_2024-06-15.json', 'json');
 
-      await copyExportFilesToExternalDrive(
-        fs,
-        { EXTERNAL_DRIVE_LABEL: 'Backup Drive' },
-        logger,
-        [
-          '/home/user/Exports/Exports_2024-06-15/brave-bookmarks_2024-06-15.html',
-          '/home/user/Exports/Exports_2024-06-15/brave-bookmarks_2024-06-15.json',
-        ],
-        date,
-      );
+      await copyExportFilesToExternalDrive(fs, { EXTERNAL_DRIVE_LABEL: 'Backup Drive' }, logger, [
+        '/home/user/Exports/Exports_2024-06-15/brave-bookmarks_2024-06-15.html',
+        '/home/user/Exports/Exports_2024-06-15/brave-bookmarks_2024-06-15.json',
+      ]);
 
       expect(
         fs.files.get(
-          '/Volumes/Backup Drive/Exports/Exports_2024-06-15/brave-bookmarks_2024-06-15.html',
+          '/Volumes/Backup Drive/Garret/Exports/Bookmarks/brave-bookmarks_2024-06-15.html',
         ),
       ).toBe('html');
       expect(
         fs.files.get(
-          '/Volumes/Backup Drive/Exports/Exports_2024-06-15/brave-bookmarks_2024-06-15.json',
+          '/Volumes/Backup Drive/Garret/Exports/Bookmarks/brave-bookmarks_2024-06-15.json',
         ),
       ).toBe('json');
     });
@@ -293,12 +335,11 @@ describe('export-dir helpers', () => {
         },
         logger,
         ['/home/user/Exports/Exports_2024-06-15/brave-bookmarks_2024-06-15.html'],
-        date,
       );
 
       expect(
         fs.files.get(
-          '/Volumes/Backup Drive/Backup/Archives/Exports_2024-06-15/brave-bookmarks_2024-06-15.html',
+          '/Volumes/Backup Drive/Backup/Archives/Bookmarks/brave-bookmarks_2024-06-15.html',
         ),
       ).toBe('html');
     });
@@ -306,18 +347,12 @@ describe('export-dir helpers', () => {
     it('skips the external copy with an info log when no label is configured', async () => {
       fs.directories.add('/Volumes/T7 Shield');
 
-      await copyExportFilesToExternalDrive(
-        fs,
-        {},
-        logger,
-        ['/home/user/Exports/Exports_2024-06-15/brave-bookmarks_2024-06-15.html'],
-        date,
-      );
+      await copyExportFilesToExternalDrive(fs, {}, logger, [
+        '/home/user/Exports/Exports_2024-06-15/brave-bookmarks_2024-06-15.html',
+      ]);
 
       expect(
-        fs.files.has(
-          '/Volumes/T7 Shield/Exports/Exports_2024-06-15/brave-bookmarks_2024-06-15.html',
-        ),
+        fs.files.has('/Volumes/T7 Shield/Garret/Exports/Bookmarks/brave-bookmarks_2024-06-15.html'),
       ).toBe(false);
       expect(
         logger.messages.some(
@@ -330,13 +365,9 @@ describe('export-dir helpers', () => {
     it('warns and skips the copy when the labeled drive is not mounted', async () => {
       fs.files.set('/home/user/Exports/Exports_2024-06-15/brave-bookmarks_2024-06-15.html', 'html');
 
-      await copyExportFilesToExternalDrive(
-        fs,
-        { EXTERNAL_DRIVE_LABEL: 'Backup Drive' },
-        logger,
-        ['/home/user/Exports/Exports_2024-06-15/brave-bookmarks_2024-06-15.html'],
-        date,
-      );
+      await copyExportFilesToExternalDrive(fs, { EXTERNAL_DRIVE_LABEL: 'Backup Drive' }, logger, [
+        '/home/user/Exports/Exports_2024-06-15/brave-bookmarks_2024-06-15.html',
+      ]);
 
       expect(logger.messages.some((m) => m.level === 'WARN')).toBe(true);
     });
@@ -379,7 +410,7 @@ describe('export-dir helpers', () => {
       expect(fs.files.get(`/data/exports/Exports_2024-06-15/${zipName}`)).toBe('zip-content');
     });
 
-    it('copies the archive to the drive export dir when a labeled drive is mounted', async () => {
+    it('copies the archive into its service folder when a labeled drive is mounted', async () => {
       fs.directories.add('/Volumes/Backup Drive');
 
       await storeArchive(
@@ -391,7 +422,7 @@ describe('export-dir helpers', () => {
         date,
       );
 
-      expect(fs.files.get(`/Volumes/Backup Drive/Exports/Exports_2024-06-15/${zipName}`)).toBe(
+      expect(fs.files.get(`/Volumes/Backup Drive/Garret/Exports/Notion/${zipName}`)).toBe(
         'zip-content',
       );
     });
@@ -411,9 +442,9 @@ describe('export-dir helpers', () => {
         date,
       );
 
-      expect(
-        fs.files.get(`/Volumes/Backup Drive/Backup/Archives/Exports_2024-06-15/${zipName}`),
-      ).toBe('zip-content');
+      expect(fs.files.get(`/Volumes/Backup Drive/Backup/Archives/Notion/${zipName}`)).toBe(
+        'zip-content',
+      );
     });
 
     it('skips the external copy without failing when no label is configured', async () => {
