@@ -20,16 +20,22 @@ export const PROTON_DRIVE_DOWNLOAD_URL = 'https://proton.me/download/drive/cli';
  */
 const DEFAULT_MAX_FILES_PER_COMMAND = 32;
 
-/** Filename prefixes of the export archives that are uploaded, with `.zip`. */
-const UPLOAD_ARCHIVE_PREFIXES = [
-  'Code-Export_',
-  'Notion-Export_',
-  'Obsidian-Notes_',
-  'Google-Calendar-Export_',
-  'Google-Tasks-Export_',
-  'Google-Contacts-Export_',
-  'Spotify-Export_',
-  'Todoist-Export_',
+/**
+ * Filename prefixes of the export archives that are uploaded, with `.zip`,
+ * each mapped to the service subfolder of the remote exports directory the
+ * archive uploads into (e.g. a `Google-Calendar-Export_*.zip` goes to
+ * `Exports/Google Calendar/`). Folder names match the existing child
+ * folders in Proton Drive.
+ */
+const UPLOAD_ARCHIVE_SERVICES: ReadonlyArray<{ prefix: string; folder: string }> = [
+  { prefix: 'Code-Export_', folder: 'Code' },
+  { prefix: 'Notion-Export_', folder: 'Notion' },
+  { prefix: 'Obsidian-Notes_', folder: 'Obsidian' },
+  { prefix: 'Google-Calendar-Export_', folder: 'Google Calendar' },
+  { prefix: 'Google-Tasks-Export_', folder: 'Google Tasks' },
+  { prefix: 'Google-Contacts-Export_', folder: 'Google Contacts' },
+  { prefix: 'Spotify-Export_', folder: 'Spotify' },
+  { prefix: 'Todoist-Export_', folder: 'Todoist' },
 ];
 
 export interface ProtonDriveUploadConfig {
@@ -37,7 +43,11 @@ export interface ProtonDriveUploadConfig {
   logDir: string;
   /** Proton Drive CLI binary (default: `proton-drive` on PATH). */
   binary?: string;
-  /** Remote destination directory (default: `/my-files/Exports`). */
+  /**
+   * Remote destination directory (default: `/my-files/Exports`). Each
+   * archive uploads into its service subfolder of this directory (see
+   * `UPLOAD_ARCHIVE_SERVICES`).
+   */
   remoteDir?: string;
   /**
    * Cap on how many files a single CLI invocation uploads; larger
@@ -50,10 +60,13 @@ export interface ProtonDriveUploadConfig {
  * Uploads export archives to Proton Drive via the official Proton Drive CLI
  * (an external, user-installed binary, like `git` or `zip`). Discovery scans
  * the local export root (`~/Exports` or `EXPORTS_DIR`) for every dated
- * `Exports_*` directory and collects the known archive zips; the upload is
- * idempotent because the CLI runs with `--file-conflict-strategy skip`, so
- * already-uploaded files are cheap no-ops on re-runs. Local exports stay
- * untouched — this module is additive, never a relocation.
+ * `Exports_*` directory and collects the known archive zips; each archive
+ * uploads into its service subfolder of the remote exports directory (e.g.
+ * `Exports/Google Calendar/`, `Exports/Obsidian/`), creating a missing
+ * service folder first. The upload is idempotent because the CLI runs with
+ * `--file-conflict-strategy skip`, so already-uploaded files are cheap
+ * no-ops on re-runs. Local exports stay untouched — this module is additive,
+ * never a relocation.
  */
 export class ProtonDriveUpload {
   constructor(private readonly context: BackupContext) {}
@@ -76,20 +89,43 @@ export class ProtonDriveUpload {
     await this.checkCli(binary, logger);
 
     const exportsRoot = resolveLocalExportsRoot(config.homeDir, this.context.env);
-    const files = await this.discoverFiles(exportsRoot, logger);
-    if (files.length === 0) {
+    const filesByService = await this.discoverFiles(exportsRoot, logger);
+    const totalFiles = [...filesByService.values()].reduce(
+      (count, files) => count + files.length,
+      0,
+    );
+    if (totalFiles === 0) {
       logger.warn(`No matching export files found in ${exportsRoot}`);
       return;
     }
-    logger.info(`Discovered ${files.length} export file(s) to sync`);
+    logger.info(
+      `Discovered ${totalFiles} export file(s) across ${filesByService.size} service(s) to sync`,
+    );
 
     const chunkSize = config.maxFilesPerCommand ?? DEFAULT_MAX_FILES_PER_COMMAND;
     await this.ensureRemoteDir(binary, remoteDir, logger);
-    await this.uploadAll(binary, remoteDir, files, chunkSize, logger);
+    const failures: string[] = [];
+    let invocations = 0;
+    for (const folder of [...filesByService.keys()].sort()) {
+      const files = filesByService.get(folder) ?? [];
+      const serviceDir = path.posix.join(remoteDir, folder);
+      await this.ensureRemoteDir(binary, serviceDir, logger);
+      invocations += Math.ceil(files.length / chunkSize);
+      failures.push(...(await this.uploadAll(binary, serviceDir, files, chunkSize, logger)));
+    }
 
-    logger.success(
-      `Proton Drive upload completed: ${files.length} file(s) in sync at ${remoteDir}`,
-    );
+    if (failures.length > 0) {
+      const combined = failures.join(' ');
+      const hint = isAuthFailure(combined)
+        ? ` The CLI session may be signed out; run "${binary} auth login" once interactively.`
+        : '';
+      logger.fatal(
+        `Proton Drive upload failed for ${failures.length} of ` +
+          `${invocations} upload invocation(s).${hint}`,
+      );
+    }
+
+    logger.success(`Proton Drive upload completed: ${totalFiles} file(s) in sync at ${remoteDir}`);
   }
 
   /**
@@ -154,13 +190,14 @@ export class ProtonDriveUpload {
 
   /**
    * Collects the known archive zips from every dated `Exports_*` directory
-   * under the export root. Only files are considered — notably the
+   * under the export root, grouped by the remote service folder each archive
+   * uploads into. Only files are considered — notably the
    * `Code-Export_YYYY-MM-DD/` unpacked directory and `manifest.sha256` are
-   * never matched — and the result is sorted and de-duplicated for stable,
+   * never matched — and each group is sorted and de-duplicated for stable,
    * reproducible upload order.
    */
-  private async discoverFiles(exportsRoot: string, logger: Logger): Promise<string[]> {
-    const found = new Set<string>();
+  private async discoverFiles(exportsRoot: string, logger: Logger): Promise<Map<string, string[]>> {
+    const found = new Map<string, Set<string>>();
     const rootEntries = await this.context.fs.readdir(exportsRoot).catch(() => [] as string[]);
     for (const entry of rootEntries) {
       if (!entry.startsWith('Exports_')) continue;
@@ -169,27 +206,31 @@ export class ProtonDriveUpload {
       if (!dirStats?.isDirectory()) continue;
       const children = await this.context.fs.readdir(dirPath).catch(() => [] as string[]);
       for (const child of children) {
-        if (!matchesUploadPattern(child)) continue;
+        const folder = serviceFolderFor(child);
+        if (!folder || !matchesUploadPattern(child)) continue;
         const childPath = path.join(dirPath, child);
         const childStats = await this.context.fs.stat(childPath).catch(() => null);
         if (childStats?.isFile()) {
-          found.add(childPath);
-          logger.info(`Discovered export file: ${childPath}`);
+          const bucket = found.get(folder) ?? new Set<string>();
+          bucket.add(childPath);
+          found.set(folder, bucket);
+          logger.info(`Discovered export file for ${folder}: ${childPath}`);
         }
       }
     }
-    return [...found].sort();
+    return new Map([...found].map(([folder, paths]) => [folder, [...paths].sort()]));
   }
 
   /**
-   * Uploads the discovered files in chunks of at most `chunkSize` paths per
-   * CLI invocation. The shipped CLI takes several local paths followed by
-   * the destination parent and skips conflicts via
+   * Uploads the discovered files of one service folder in chunks of at most
+   * `chunkSize` paths per CLI invocation. The shipped CLI takes several
+   * local paths followed by the destination parent and skips conflicts via
    * `--file-conflict-strategy skip` (files with identical content are
    * skipped automatically), which makes re-runs idempotent. A failed chunk
    * is logged and the remaining chunks still upload — one bad file must not
-   * starve the rest of the cloud copy — and any failure ultimately throws
-   * so the step (and the orchestrated run) exits non-zero.
+   * starve the rest of the cloud copy — and the failed-invocation details
+   * are returned so the caller can fail the whole step after every service
+   * folder has been attempted.
    */
   private async uploadAll(
     binary: string,
@@ -197,7 +238,7 @@ export class ProtonDriveUpload {
     files: string[],
     chunkSize: number,
     logger: Logger,
-  ): Promise<void> {
+  ): Promise<string[]> {
     const failures: string[] = [];
     for (let start = 0; start < files.length; start += chunkSize) {
       const chunk = files.slice(start, start + chunkSize);
@@ -220,23 +261,23 @@ export class ProtonDriveUpload {
         logger.info(result.stdout);
       }
     }
-
-    if (failures.length > 0) {
-      const combined = failures.join(' ');
-      const hint = isAuthFailure(combined)
-        ? ` The CLI session may be signed out; run "${binary} auth login" once interactively.`
-        : '';
-      logger.fatal(
-        `Proton Drive upload failed for ${failures.length} of ` +
-          `${Math.ceil(files.length / chunkSize)} upload invocation(s).${hint}`,
-      );
-    }
+    return failures;
   }
 }
 
 /** Matches the uploadable archive zips by their filename prefixes. */
 export function matchesUploadPattern(name: string): boolean {
-  return UPLOAD_ARCHIVE_PREFIXES.some((prefix) => name.startsWith(prefix) && name.endsWith('.zip'));
+  return UPLOAD_ARCHIVE_SERVICES.some(
+    (service) => name.startsWith(service.prefix) && name.endsWith('.zip'),
+  );
+}
+
+/**
+ * Resolves the remote service folder an export filename uploads into, or
+ * `undefined` when the file is not an uploadable archive.
+ */
+export function serviceFolderFor(name: string): string | undefined {
+  return UPLOAD_ARCHIVE_SERVICES.find((service) => name.startsWith(service.prefix))?.folder;
 }
 
 /**

@@ -277,13 +277,15 @@ today, and nothing is uploaded unless you run the upload.
   `Obsidian-Notes_*.zip`, `Google-Calendar-Export_*.zip`,
   `Google-Tasks-Export_*.zip`, `Google-Contacts-Export_*.zip`,
   `Spotify-Export_*.zip`, and `Todoist-Export_*.zip`
-- Uploads them to `/my-files/Exports` in a single CLI invocation when
-  practical, chunked into consecutive invocations for large backlogs
+- Uploads each archive into its service subfolder of `/my-files/Exports`
+  (`Code`, `Notion`, `Obsidian`, `Google Calendar`, `Google Tasks`,
+  `Google Contacts`, `Spotify`, `Todoist`), chunked into consecutive
+  invocations for large same-service backlogs
 - Is idempotent: files that already exist at the destination are skipped
   (`--file-conflict-strategy skip`), so re-runs are cheap no-ops
-- Ensures the destination folder exists (probed via `filesystem info`,
-  created via `filesystem create-folder` when missing), so a fresh account
-  works without a manual web-app step
+- Ensures the destination and service folders exist (probed via
+  `filesystem info`, created via `filesystem create-folder` when missing), so
+  a fresh account works without a manual web-app step
 - Continues with the remaining files when one upload fails and exits
   non-zero, so a partial cloud copy is never mistaken for success
 - Exits `0` without uploading anything when no matching export files exist
@@ -315,8 +317,8 @@ To run all backups and then upload in one pass, see
 
 ### Proton Drive Upload Output
 
-- **Remote**: `/my-files/Exports` in your Proton Drive (override with
-  `PROTON_DRIVE_EXPORTS_DIR`)
+- **Remote**: `/my-files/Exports/<service>/` in your Proton Drive, one
+  subfolder per service (override the parent with `PROTON_DRIVE_EXPORTS_DIR`)
 - **Logs**: `logs/proton-drive-upload-YYYYMMDD-HHMMSS.log`
 - **Errors**: `logs/proton-drive-errors-YYYYMMDD-HHMMSS.log`
 

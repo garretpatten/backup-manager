@@ -64,7 +64,7 @@ describe('ProtonDriveUpload', () => {
   });
 
   describe('file discovery', () => {
-    it('uploads every matching export zip from the dated directories, sorted', async () => {
+    it('uploads every matching export zip into its service folder, sorted', async () => {
       await fs.mkdir(DAY_DIR, { recursive: true });
       await fs.writeFile(`${DAY_DIR}/Notion-Export_2026-01-01.zip`, 'zip');
       await fs.writeFile(`${DAY_DIR}/Code-Export_2026-01-01.zip`, 'zip');
@@ -74,18 +74,41 @@ describe('ProtonDriveUpload', () => {
 
       await new ProtonDriveUpload(makeContext()).run(makeConfig());
 
-      const upload = uploadCommands()[0];
-      expect(upload.command).toBe('proton-drive');
-      expect(upload.args).toEqual([
-        'filesystem',
-        'upload',
-        `${EXPORT_ROOT}/Exports_2025-12-25/Obsidian-Notes_2025-12-25.zip`,
-        `${DAY_DIR}/Code-Export_2026-01-01.zip`,
-        `${DAY_DIR}/Google-Contacts-Export_2026-01-01.zip`,
-        `${DAY_DIR}/Notion-Export_2026-01-01.zip`,
-        '/my-files/Exports',
-        '--file-conflict-strategy',
-        'skip',
+      const uploads = uploadCommands();
+      expect(uploads).toHaveLength(4);
+      expect(uploads.map((call) => call.args)).toEqual([
+        [
+          'filesystem',
+          'upload',
+          `${DAY_DIR}/Code-Export_2026-01-01.zip`,
+          '/my-files/Exports/Code',
+          '--file-conflict-strategy',
+          'skip',
+        ],
+        [
+          'filesystem',
+          'upload',
+          `${DAY_DIR}/Google-Contacts-Export_2026-01-01.zip`,
+          '/my-files/Exports/Google Contacts',
+          '--file-conflict-strategy',
+          'skip',
+        ],
+        [
+          'filesystem',
+          'upload',
+          `${DAY_DIR}/Notion-Export_2026-01-01.zip`,
+          '/my-files/Exports/Notion',
+          '--file-conflict-strategy',
+          'skip',
+        ],
+        [
+          'filesystem',
+          'upload',
+          `${EXPORT_ROOT}/Exports_2025-12-25/Obsidian-Notes_2025-12-25.zip`,
+          '/my-files/Exports/Obsidian',
+          '--file-conflict-strategy',
+          'skip',
+        ],
       ]);
       expect(process.exitCode).toBeUndefined();
       expect(
@@ -93,19 +116,21 @@ describe('ProtonDriveUpload', () => {
       ).toBe(true);
     });
 
-    it('discovers the deprecated spotify and todoist export zips too', async () => {
+    it('discovers the deprecated spotify and todoist export zips into their folders', async () => {
       await fs.mkdir(DAY_DIR, { recursive: true });
       await fs.writeFile(`${DAY_DIR}/Spotify-Export_2026-01-01.zip`, 'zip');
       await fs.writeFile(`${DAY_DIR}/Todoist-Export_2026-01-01.zip`, 'zip');
 
       await new ProtonDriveUpload(makeContext()).run(makeConfig({ maxFilesPerCommand: 1 }));
 
-      const uploaded = uploadCommands().flatMap((call) =>
-        call.args.slice(2, call.args.indexOf('/my-files/Exports')),
-      );
-      expect(uploaded).toEqual([
+      const uploads = uploadCommands();
+      expect(uploads.map((call) => call.args[2])).toEqual([
         `${DAY_DIR}/Spotify-Export_2026-01-01.zip`,
         `${DAY_DIR}/Todoist-Export_2026-01-01.zip`,
+      ]);
+      expect(uploads.map((call) => call.args[3])).toEqual([
+        '/my-files/Exports/Spotify',
+        '/my-files/Exports/Todoist',
       ]);
     });
 
@@ -134,7 +159,7 @@ describe('ProtonDriveUpload', () => {
   });
 
   describe('CLI invocation', () => {
-    it('ensures the destination folder exists before uploading', async () => {
+    it('ensures the destination and service folders exist before uploading', async () => {
       await fs.mkdir(DAY_DIR, { recursive: true });
       await fs.writeFile(`${DAY_DIR}/Code-Export_2026-01-01.zip`, 'zip');
       runner.setResponse('proton-drive', ['filesystem', 'info', '/my-files/Exports'], {
@@ -142,19 +167,24 @@ describe('ProtonDriveUpload', () => {
         stderr: '',
         exitCode: 1,
       });
+      runner.setResponse('proton-drive', ['filesystem', 'info', '/my-files/Exports/Code'], {
+        stdout: 'not found',
+        stderr: '',
+        exitCode: 1,
+      });
 
       await new ProtonDriveUpload(makeContext()).run(makeConfig());
 
-      expect(
-        runner.commands.some(
-          (call) =>
-            call.command === 'proton-drive' &&
-            call.args[0] === 'filesystem' &&
-            call.args[1] === 'create-folder' &&
-            call.args[2] === '/my-files' &&
-            call.args[3] === 'Exports',
-        ),
-      ).toBe(true);
+      const created = runner.commands.filter(
+        (call) =>
+          call.command === 'proton-drive' &&
+          call.args[0] === 'filesystem' &&
+          call.args[1] === 'create-folder',
+      );
+      expect(created.map((call) => [call.args[2], call.args[3]])).toEqual([
+        ['/my-files', 'Exports'],
+        ['/my-files/Exports', 'Code'],
+      ]);
     });
 
     it('does not create the destination folder when it already exists', async () => {
@@ -186,11 +216,12 @@ describe('ProtonDriveUpload', () => {
       expect(uploadCommands()).toEqual([]);
     });
 
-    it('chunks large discoveries into consecutive invocations', async () => {
+    it('chunks same-service discoveries into consecutive invocations', async () => {
       await fs.mkdir(DAY_DIR, { recursive: true });
       await fs.writeFile(`${DAY_DIR}/Code-Export_2026-01-01.zip`, 'zip');
+      await fs.mkdir(`${EXPORT_ROOT}/Exports_2025-12-25`, { recursive: true });
+      await fs.writeFile(`${EXPORT_ROOT}/Exports_2025-12-25/Code-Export_2025-12-25.zip`, 'zip');
       await fs.writeFile(`${DAY_DIR}/Notion-Export_2026-01-01.zip`, 'zip');
-      await fs.writeFile(`${DAY_DIR}/Obsidian-Notes_2026-01-01.zip`, 'zip');
 
       await new ProtonDriveUpload(makeContext()).run(makeConfig({ maxFilesPerCommand: 2 }));
 
@@ -199,13 +230,20 @@ describe('ProtonDriveUpload', () => {
       expect(uploads[0].args).toEqual([
         'filesystem',
         'upload',
+        `${EXPORT_ROOT}/Exports_2025-12-25/Code-Export_2025-12-25.zip`,
         `${DAY_DIR}/Code-Export_2026-01-01.zip`,
-        `${DAY_DIR}/Notion-Export_2026-01-01.zip`,
-        '/my-files/Exports',
+        '/my-files/Exports/Code',
         '--file-conflict-strategy',
         'skip',
       ]);
-      expect(uploads[1].args.slice(2, 3)).toEqual([`${DAY_DIR}/Obsidian-Notes_2026-01-01.zip`]);
+      expect(uploads[1].args).toEqual([
+        'filesystem',
+        'upload',
+        `${DAY_DIR}/Notion-Export_2026-01-01.zip`,
+        '/my-files/Exports/Notion',
+        '--file-conflict-strategy',
+        'skip',
+      ]);
     });
 
     it('honors binary and remote dir config overrides', async () => {
@@ -222,7 +260,7 @@ describe('ProtonDriveUpload', () => {
       });
       const upload = uploadCommands()[0];
       expect(upload.command).toBe('/usr/local/bin/pd-cli');
-      expect(upload.args).toContain('/my-files/Backups');
+      expect(upload.args).toContain('/my-files/Backups/Code');
     });
   });
 
@@ -262,7 +300,7 @@ describe('ProtonDriveUpload', () => {
           'filesystem',
           'upload',
           `${DAY_DIR}/Code-Export_2026-01-01.zip`,
-          '/my-files/Exports',
+          '/my-files/Exports/Code',
           '--file-conflict-strategy',
           'skip',
         ],
@@ -292,7 +330,7 @@ describe('ProtonDriveUpload', () => {
           'filesystem',
           'upload',
           `${DAY_DIR}/Code-Export_2026-01-01.zip`,
-          '/my-files/Exports',
+          '/my-files/Exports/Code',
           '--file-conflict-strategy',
           'skip',
         ],
