@@ -298,7 +298,7 @@ describe('ChromeBookmarksBackup', () => {
 
     await new ChromeBookmarksBackup(context).run(config);
 
-    const driveDir = '/Volumes/Backup Drive/Exports/Exports_2024-06-15';
+    const driveDir = '/Volumes/Backup Drive/Garret/Exports/Bookmarks';
     expect(fs.files.get(`${driveDir}/chrome-bookmarks_2024-06-15.json`)).toBe(
       sampleBookmarksJson(),
     );

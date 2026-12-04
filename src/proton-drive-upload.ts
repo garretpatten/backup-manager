@@ -1,10 +1,17 @@
 import { createBackupContext, resolveModuleRoot } from './backup-context.js';
 import { resolveLocalExportsRoot } from './export-dir.js';
 import { FileLogger } from './logger.js';
+import { matchesUploadPattern, serviceFolderFor } from './service-folders.js';
 import { BackupContext, CommandResult, Logger } from './types.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { formatRunTimestamp } from './utils.js';
+
+export {
+  matchesUploadPattern,
+  serviceFolderFor,
+  UPLOAD_ARCHIVE_SERVICES,
+} from './service-folders.js';
 
 export const PROTON_DRIVE_BIN_ENV = 'PROTON_DRIVE_BIN';
 export const PROTON_DRIVE_EXPORTS_DIR_ENV = 'PROTON_DRIVE_EXPORTS_DIR';
@@ -19,24 +26,6 @@ export const PROTON_DRIVE_DOWNLOAD_URL = 'https://proton.me/download/drive/cli';
  * still batching far more than a daily run produces.
  */
 const DEFAULT_MAX_FILES_PER_COMMAND = 32;
-
-/**
- * Filename prefixes of the export archives that are uploaded, with `.zip`,
- * each mapped to the service subfolder of the remote exports directory the
- * archive uploads into (e.g. a `Google-Calendar-Export_*.zip` goes to
- * `Exports/Google Calendar/`). Folder names match the existing child
- * folders in Proton Drive.
- */
-const UPLOAD_ARCHIVE_SERVICES: ReadonlyArray<{ prefix: string; folder: string }> = [
-  { prefix: 'Code-Export_', folder: 'Code' },
-  { prefix: 'Notion-Export_', folder: 'Notion' },
-  { prefix: 'Obsidian-Notes_', folder: 'Obsidian' },
-  { prefix: 'Google-Calendar-Export_', folder: 'Google Calendar' },
-  { prefix: 'Google-Tasks-Export_', folder: 'Google Tasks' },
-  { prefix: 'Google-Contacts-Export_', folder: 'Google Contacts' },
-  { prefix: 'Spotify-Export_', folder: 'Spotify' },
-  { prefix: 'Todoist-Export_', folder: 'Todoist' },
-];
 
 export interface ProtonDriveUploadConfig {
   homeDir: string;
@@ -263,21 +252,6 @@ export class ProtonDriveUpload {
     }
     return failures;
   }
-}
-
-/** Matches the uploadable archive zips by their filename prefixes. */
-export function matchesUploadPattern(name: string): boolean {
-  return UPLOAD_ARCHIVE_SERVICES.some(
-    (service) => name.startsWith(service.prefix) && name.endsWith('.zip'),
-  );
-}
-
-/**
- * Resolves the remote service folder an export filename uploads into, or
- * `undefined` when the file is not an uploadable archive.
- */
-export function serviceFolderFor(name: string): string | undefined {
-  return UPLOAD_ARCHIVE_SERVICES.find((service) => name.startsWith(service.prefix))?.folder;
 }
 
 /**

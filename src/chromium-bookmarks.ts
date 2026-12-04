@@ -92,13 +92,7 @@ export class ChromiumBookmarksBackup {
     logger.info(`Wrote Netscape HTML backup: ${htmlFile}`);
     exportFiles.push(htmlFile);
 
-    await copyExportFilesToExternalDrive(
-      this.context.fs,
-      this.context.env,
-      logger,
-      exportFiles,
-      date,
-    );
+    await copyExportFilesToExternalDrive(this.context.fs, this.context.env, logger, exportFiles);
 
     const stats = this.countBookmarks(bookmarks);
     logger.success(`${config.browserName} bookmarks backup completed successfully`);

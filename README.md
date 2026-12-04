@@ -232,11 +232,13 @@ exports:
 - **Local**: `~/Exports/Exports_YYYY-MM-DD/` by default. Set `EXPORTS_DIR`
   (absolute or `~`-relative) to relocate the local export root.
 - **External drive**: set `EXTERNAL_DRIVE_LABEL` to the volume label of an
-  external drive (e.g. `T7 Shield`) and each export file is also copied to
-  `<mount>/<subpath>/Exports_YYYY-MM-DD/` (`/Volumes/<label>/...` on macOS,
-  `/run/media/<user>/<label>/...` on Linux). The subpath defaults to
-  `Exports`; set `EXTERNAL_DRIVE_EXPORT_SUBPATH` (e.g. `Backup/Archives`) to
-  override it.
+  external drive (e.g. `T7 Shield`) and each export file is also copied into
+  a per-service subfolder of `<mount>/<subpath>/` (`/Volumes/<label>/...` on
+  macOS, `/run/media/<user>/<label>/...` on Linux): service folders such as
+  `Notion/` or `Google Calendar/` for the archive zips, and `Bookmarks/` for
+  the browser bookmark exports. The subpath defaults to `Garret/Exports`;
+  set `EXTERNAL_DRIVE_EXPORT_SUBPATH` (e.g. `Backup/Archives`) to override
+  it.
 
 When `EXTERNAL_DRIVE_LABEL` is unset, the external copy is skipped with an
 informational log and only the local export files are written. When the label
@@ -529,8 +531,9 @@ EXPORTS_DIR=""
 # When unset, the external copy is skipped.
 EXTERNAL_DRIVE_LABEL=""
 
-# Optional: subpath on the external drive for dated Exports_* directories
-# (default: Exports); ignored when EXTERNAL_DRIVE_LABEL is unset
+# Optional: subpath on the external drive; each export file is copied into a
+# per-service subfolder of it (default: Garret/Exports); ignored when
+# EXTERNAL_DRIVE_LABEL is unset
 EXTERNAL_DRIVE_EXPORT_SUBPATH=""
 ```
 

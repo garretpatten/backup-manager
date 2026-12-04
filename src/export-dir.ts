@@ -1,11 +1,12 @@
 import path from 'node:path';
 import { FileSystem, Logger } from './types.js';
 import { formatBackupDate } from './utils.js';
+import { driveServiceFolderFor, serviceFolderFor } from './service-folders.js';
 
 export const DRIVE_LABEL_ENV = 'EXTERNAL_DRIVE_LABEL';
 export const DRIVE_EXPORTS_SUBPATH_ENV = 'EXTERNAL_DRIVE_EXPORT_SUBPATH';
 export const LOCAL_EXPORTS_DIR_ENV = 'EXPORTS_DIR';
-export const DEFAULT_DRIVE_EXPORTS_SUBPATH = ['Exports'];
+export const DEFAULT_DRIVE_EXPORTS_SUBPATH = ['Garret', 'Exports'];
 
 let driveMountCache: Promise<string | null> | undefined;
 
@@ -85,16 +86,27 @@ async function probeExternalDriveMount(
   return null;
 }
 
-export function resolveDriveExportDir(
-  mountPoint: string,
-  date: Date,
-  env?: NodeJS.ProcessEnv,
-): string {
+/**
+ * Resolves the exports root on the external drive: the mount point joined
+ * with the configured subpath (`Garret/Exports` by default, overridden by
+ * `EXTERNAL_DRIVE_EXPORT_SUBPATH`). Each export file is copied into a
+ * per-service subfolder of this root (see `driveServiceFolderFor`), or into
+ * the root itself when its filename carries no known service.
+ */
+export function resolveDriveExportRoot(mountPoint: string, env?: NodeJS.ProcessEnv): string {
   const override = env?.[DRIVE_EXPORTS_SUBPATH_ENV];
   const subpath = override
     ? override.split('/').filter((segment) => segment.length > 0)
     : DEFAULT_DRIVE_EXPORTS_SUBPATH;
-  return path.join(mountPoint, ...subpath, formatExportDirName(date));
+  return path.join(mountPoint, ...subpath);
+}
+
+export function resolveDriveServiceExportDir(
+  mountPoint: string,
+  serviceFolder: string,
+  env?: NodeJS.ProcessEnv,
+): string {
+  return path.join(resolveDriveExportRoot(mountPoint, env), serviceFolder);
 }
 
 export async function moveZipToExportDir(
@@ -157,12 +169,11 @@ export async function storeArchive(
     logger.warn(`External drive "${label}" not found; skipping external copy`);
     return archivePath;
   }
-  await copyFileToExternalDrive(
-    fs,
-    logger,
-    archivePath,
-    resolveDriveExportDir(driveMount, date, env),
-  );
+  const serviceFolder = serviceFolderFor(path.basename(archivePath));
+  const driveDir = serviceFolder
+    ? resolveDriveServiceExportDir(driveMount, serviceFolder, env)
+    : resolveDriveExportRoot(driveMount, env);
+  await copyFileToExternalDrive(fs, logger, archivePath, driveDir);
   return archivePath;
 }
 
@@ -199,17 +210,18 @@ export async function writeArchiveManifest(
 }
 
 /**
- * Copies non-archive export files (bookmarks HTML/JSON) into the dated
- * export directory on the labeled external drive, mirroring the external
- * half of storeArchive(): skipped with an informational log when no label
- * is configured and with a warning when the labeled drive is not mounted.
+ * Copies export files into the labeled external drive, mirroring the
+ * external half of storeArchive(): each file is filed into the per-service
+ * subfolder of the drive exports root for its filename (see
+ * `driveServiceFolderFor`), falling back to the root itself for unclassified
+ * names. Skipped with an informational log when no label is configured and
+ * with a warning when the labeled drive is not mounted.
  */
 export async function copyExportFilesToExternalDrive(
   fs: FileSystem,
   env: NodeJS.ProcessEnv,
   logger: Logger,
   files: string[],
-  date: Date,
 ): Promise<void> {
   const label = resolveExternalDriveLabel(env);
   if (!label) {
@@ -221,8 +233,10 @@ export async function copyExportFilesToExternalDrive(
     logger.warn(`External drive "${label}" not found; skipping external copy`);
     return;
   }
-  const driveDir = resolveDriveExportDir(driveMount, date, env);
+  const driveRoot = resolveDriveExportRoot(driveMount, env);
   for (const file of files) {
+    const serviceFolder = driveServiceFolderFor(path.basename(file));
+    const driveDir = serviceFolder ? path.join(driveRoot, serviceFolder) : driveRoot;
     await copyFileToExternalDrive(fs, logger, file, driveDir);
   }
 }
