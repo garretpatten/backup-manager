@@ -71,7 +71,9 @@ async function probeExternalDriveMount(
     return null;
   }
   const candidates = [path.join('/Volumes', label)];
-  const user = env.USER || env.USERNAME || '';
+  // Debian cron guarantees only LOGNAME/HOME/SHELL, so fall back to it for
+  // cron-driven runs before probing the candidate mount paths.
+  const user = env.USER || env.USERNAME || env.LOGNAME || '';
   if (user) {
     candidates.push(path.join('/media', user, label));
     candidates.push(path.join('/run/media', user, label));
