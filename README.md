@@ -741,6 +741,11 @@ npm run backup:notion
 Converts the Brave Browser bookmarks file to Netscape Bookmark File Format HTML
 and optionally keeps a dated JSON copy of the original profile data.
 
+The step ships as `"enabled": false` in `backups.json`: the source lives in a
+desktop browser profile, which headless backup hosts do not have. Run it via
+the standalone wrapper on machines that do, or enable the step in a
+project-level `backups.json` copy.
+
 ### Brave Bookmarks Export Features
 
 - Detects the Brave bookmarks file on Linux or macOS
@@ -774,6 +779,11 @@ npm run backup:brave-bookmarks
 
 Converts the Google Chrome bookmarks file to Netscape Bookmark File Format HTML
 and optionally keeps a dated JSON copy of the original profile data.
+
+The step ships as `"enabled": false` in `backups.json`: the source lives in a
+desktop browser profile, which headless backup hosts do not have. Run it via
+the standalone wrapper on machines that do, or enable the step in a
+project-level `backups.json` copy.
 
 ### Chrome Bookmarks Export Features
 

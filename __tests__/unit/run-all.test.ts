@@ -785,11 +785,20 @@ describe('orchestratedSteps registry', () => {
     );
   });
 
-  it('ships every step enabled except the deprecated pair and the upload post step', async () => {
+  it('ships every step enabled except the deprecated pair, the upload post step, and the bookmark pair', async () => {
     const moduleRoot = resolveModuleRoot();
     const { config } = await loadBackupsConfig(new RealFileSystem(), moduleRoot, moduleRoot);
 
-    const disabled = new Set(['spotify', 'todoist', 'proton-upload']);
+    // Browser bookmark sources live in desktop browser profiles, which
+    // headless backup hosts do not have; machines that do can re-enable
+    // them with a project-level backups.json copy.
+    const disabled = new Set([
+      'spotify',
+      'todoist',
+      'proton-upload',
+      'brave-bookmarks',
+      'chrome-bookmarks',
+    ]);
     expect(config.modules.every((m) => m.enabled === !disabled.has(m.name))).toBe(true);
   });
 
