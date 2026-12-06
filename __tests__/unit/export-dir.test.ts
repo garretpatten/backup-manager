@@ -126,6 +126,31 @@ describe('export-dir helpers', () => {
         await resolveExternalDriveMount(fs, { EXTERNAL_DRIVE_LABEL: 'Backup Drive' }),
       ).toBeNull();
     });
+
+    it('falls back to LOGNAME for cron runs that do not set USER', async () => {
+      fs.directories.add('/run/media/garret/Backup Drive');
+
+      expect(
+        await resolveExternalDriveMount(fs, {
+          LOGNAME: 'garret',
+          EXTERNAL_DRIVE_LABEL: 'Backup Drive',
+        }),
+      ).toBe('/run/media/garret/Backup Drive');
+    });
+
+    it('prefers USER and USERNAME over LOGNAME', async () => {
+      fs.directories.add('/run/media/alice/Backup Drive');
+      fs.directories.add('/run/media/bob/Backup Drive');
+
+      expect(
+        await resolveExternalDriveMount(fs, {
+          USER: 'alice',
+          USERNAME: 'bob',
+          LOGNAME: 'carol',
+          EXTERNAL_DRIVE_LABEL: 'Backup Drive',
+        }),
+      ).toBe('/run/media/alice/Backup Drive');
+    });
   });
 
   describe('resolveDriveExportRoot', () => {
