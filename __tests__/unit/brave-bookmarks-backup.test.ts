@@ -294,4 +294,116 @@ describe('BraveBookmarksBackup', () => {
       'Brave bookmarks file not found',
     );
   });
+
+  describe('source overrides', () => {
+    const homeDir = '/home/user';
+    const defaultBookmarks = `${homeDir}/.config/BraveSoftware/Brave-Browser/Default/Bookmarks`;
+    const profileBookmarks = `${homeDir}/.config/BraveSoftware/Brave-Browser/Profile 1/Bookmarks`;
+    const customBookmarks = '/home/user/custom/brave/Bookmarks';
+    const exportedJson = `/home/user/Exports/Exports_2024-06-15/brave-bookmarks_2024-06-15.json`;
+
+    function addFile(filePath: string, content = sampleBookmarksJson()): void {
+      fs.files.set(filePath, content);
+      fs.existsPaths.add(filePath);
+    }
+
+    function usedSource(filePath: string): boolean {
+      return logger.messages.some((m) => m.message === `Using bookmarks file: ${filePath}`);
+    }
+
+    it('keeps the default candidates when overrides are empty or whitespace', async () => {
+      addFile(defaultBookmarks);
+      addFile(profileBookmarks);
+      context.env = { BRAVE_BOOKMARKS_PATH: '  ', BRAVE_BOOKMARKS_PROFILE: '' };
+
+      await new BraveBookmarksBackup(context).run({ homeDir, logDir: '/logs' });
+
+      expect(usedSource(defaultBookmarks)).toBe(true);
+    });
+
+    it('checks the BRAVE_BOOKMARKS_PATH override before the default paths', async () => {
+      addFile(defaultBookmarks, '{}');
+      addFile(customBookmarks);
+      context.env = { BRAVE_BOOKMARKS_PATH: customBookmarks };
+
+      await new BraveBookmarksBackup(context).run({ homeDir, logDir: '/logs' });
+
+      expect(usedSource(customBookmarks)).toBe(true);
+      expect(fs.files.get(exportedJson)).toBe(sampleBookmarksJson());
+    });
+
+    it('expands a ~-relative BRAVE_BOOKMARKS_PATH against the home directory', async () => {
+      addFile(customBookmarks);
+      context.env = { BRAVE_BOOKMARKS_PATH: '~/custom/brave/Bookmarks' };
+
+      await new BraveBookmarksBackup(context).run({ homeDir, logDir: '/logs' });
+
+      expect(usedSource(customBookmarks)).toBe(true);
+    });
+
+    it('falls back to the default paths when the BRAVE_BOOKMARKS_PATH override is missing', async () => {
+      addFile(defaultBookmarks);
+      context.env = { BRAVE_BOOKMARKS_PATH: '/home/user/does-not-exist/Bookmarks' };
+
+      await new BraveBookmarksBackup(context).run({ homeDir, logDir: '/logs' });
+
+      expect(usedSource(defaultBookmarks)).toBe(true);
+    });
+
+    it('reads the profile named by BRAVE_BOOKMARKS_PROFILE instead of Default', async () => {
+      addFile(defaultBookmarks, '{}');
+      addFile(profileBookmarks);
+      context.env = { BRAVE_BOOKMARKS_PROFILE: 'Profile 1' };
+
+      await new BraveBookmarksBackup(context).run({ homeDir, logDir: '/logs' });
+
+      expect(usedSource(profileBookmarks)).toBe(true);
+      expect(fs.files.get(exportedJson)).toBe(sampleBookmarksJson());
+    });
+
+    it('applies BRAVE_BOOKMARKS_PROFILE to the macOS path', async () => {
+      const macHome = '/Users/user';
+      const macProfile = `${macHome}/Library/Application Support/BraveSoftware/Brave-Browser/Profile 1/Bookmarks`;
+      addFile(
+        `${macHome}/Library/Application Support/BraveSoftware/Brave-Browser/Default/Bookmarks`,
+        '{}',
+      );
+      addFile(macProfile);
+      context.env = { BRAVE_BOOKMARKS_PROFILE: 'Profile 1' };
+
+      await new BraveBookmarksBackup(context).run({ homeDir: macHome, logDir: '/logs' });
+
+      expect(usedSource(macProfile)).toBe(true);
+    });
+
+    it('prefers BRAVE_BOOKMARKS_PATH over the profile override', async () => {
+      addFile(profileBookmarks, '{}');
+      addFile(customBookmarks);
+      context.env = {
+        BRAVE_BOOKMARKS_PATH: customBookmarks,
+        BRAVE_BOOKMARKS_PROFILE: 'Profile 1',
+      };
+
+      await new BraveBookmarksBackup(context).run({ homeDir, logDir: '/logs' });
+
+      expect(usedSource(customBookmarks)).toBe(true);
+    });
+
+    it('fails when the overridden profile has no bookmarks file', async () => {
+      addFile(defaultBookmarks);
+      context.env = { BRAVE_BOOKMARKS_PROFILE: 'Profile 9' };
+
+      await expect(
+        new BraveBookmarksBackup(context).run({ homeDir, logDir: '/logs' }),
+      ).rejects.toThrow('Brave bookmarks file not found');
+    });
+
+    it('fails when the path override is missing and no default path exists', async () => {
+      context.env = { BRAVE_BOOKMARKS_PATH: '/home/user/does-not-exist/Bookmarks' };
+
+      await expect(
+        new BraveBookmarksBackup(context).run({ homeDir, logDir: '/logs' }),
+      ).rejects.toThrow('Brave bookmarks file not found');
+    });
+  });
 });
