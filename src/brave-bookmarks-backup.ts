@@ -1,5 +1,9 @@
 import { createBackupContext, resolveModuleRoot } from './backup-context.js';
-import { ChromiumBookmarksBackup, ChromiumBookmarksBackupConfig } from './chromium-bookmarks.js';
+import {
+  ChromiumBookmarksBackup,
+  ChromiumBookmarksBackupConfig,
+  resolveChromiumBookmarksSourcePaths,
+} from './chromium-bookmarks.js';
 import { BackupContext } from './types.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +15,9 @@ export interface BraveBookmarksBackupConfig {
   copyJson?: boolean;
 }
 
+export const BRAVE_BOOKMARKS_PATH_ENV = 'BRAVE_BOOKMARKS_PATH';
+export const BRAVE_BOOKMARKS_PROFILE_ENV = 'BRAVE_BOOKMARKS_PROFILE';
+
 const LINUX_BOOKMARKS_PATH = '.config/BraveSoftware/Brave-Browser/Default/Bookmarks';
 const MACOS_BOOKMARKS_PATH =
   'Library/Application Support/BraveSoftware/Brave-Browser/Default/Bookmarks';
@@ -21,10 +28,12 @@ export class BraveBookmarksBackup {
   async run(config: BraveBookmarksBackupConfig): Promise<void> {
     const chromiumConfig: ChromiumBookmarksBackupConfig = {
       browserName: 'Brave',
-      sourcePaths: [
-        path.join(config.homeDir, LINUX_BOOKMARKS_PATH),
-        path.join(config.homeDir, MACOS_BOOKMARKS_PATH),
-      ],
+      sourcePaths: resolveChromiumBookmarksSourcePaths(
+        config.homeDir,
+        [LINUX_BOOKMARKS_PATH, MACOS_BOOKMARKS_PATH],
+        { pathEnv: BRAVE_BOOKMARKS_PATH_ENV, profileEnv: BRAVE_BOOKMARKS_PROFILE_ENV },
+        this.context.env,
+      ),
       outputPrefix: 'brave-bookmarks',
       processPattern: 'brave',
       homeDir: config.homeDir,

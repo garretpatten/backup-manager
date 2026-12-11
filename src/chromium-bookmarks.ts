@@ -34,6 +34,59 @@ interface ChromiumBookmarks {
 
 const CHROME_EPOCH_DIFF_MICROSECONDS = 11644473600000000;
 
+const DEFAULT_PROFILE = 'Default';
+
+/**
+ * Environment overrides for a Chromium-family bookmarks backup: an explicit
+ * bookmarks file path and a profile directory name.
+ */
+export interface ChromiumBookmarksSourceOverrides {
+  pathEnv: string;
+  profileEnv: string;
+}
+
+function expandTilde(input: string, homeDir: string): string {
+  if (input === '~') {
+    return homeDir;
+  }
+  if (input.startsWith('~/')) {
+    return path.join(homeDir, input.slice(2));
+  }
+  return input;
+}
+
+/**
+ * Builds the ordered list of bookmarks file candidates for a browser.
+ *
+ * Without overrides the built-in `relativeCandidates` (rooted at `homeDir`,
+ * all under the `Default` profile) are returned unchanged. An optional
+ * profile override (`profileEnv`) swaps the `Default` profile directory in
+ * every built-in candidate for the named profile. An optional path override
+ * (`pathEnv`, absolute or `~`-relative) is checked first, before the
+ * built-in candidates, so a custom install can be targeted while the
+ * defaults remain as fallbacks. Empty or whitespace-only values count as
+ * unset.
+ */
+export function resolveChromiumBookmarksSourcePaths(
+  homeDir: string,
+  relativeCandidates: string[],
+  overrides: ChromiumBookmarksSourceOverrides,
+  env?: NodeJS.ProcessEnv,
+): string[] {
+  const profile = env?.[overrides.profileEnv]?.trim();
+  const candidates = relativeCandidates.map((relative) => {
+    const resolved = profile ? relative.replace(`/${DEFAULT_PROFILE}/`, `/${profile}/`) : relative;
+    return path.join(homeDir, resolved);
+  });
+
+  const pathOverride = env?.[overrides.pathEnv]?.trim();
+  if (pathOverride) {
+    candidates.unshift(expandTilde(pathOverride, homeDir));
+  }
+
+  return candidates;
+}
+
 export class ChromiumBookmarksBackup {
   constructor(private readonly context: BackupContext) {}
 

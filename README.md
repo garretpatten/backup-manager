@@ -773,6 +773,28 @@ npm run backup:brave-bookmarks
 - **JSON copy**: `~/Exports/Exports_YYYY-MM-DD/brave-bookmarks_YYYY-MM-DD.json`
 - **Logs**: `logs/brave-bookmarks-backup-YYYYMMDD-HHMMSS.log`
 
+### Brave Bookmarks Source Overrides
+
+By default the export reads the `Default` profile at
+`~/.config/BraveSoftware/Brave-Browser/Default/Bookmarks` (Linux) or
+`~/Library/Application Support/BraveSoftware/Brave-Browser/Default/Bookmarks`
+(macOS). Two optional `.env` variables change where it looks:
+
+- `BRAVE_BOOKMARKS_PROFILE` — back up another profile directory, for example
+  `Profile 1`. The name replaces `Default` in the built-in Linux and macOS
+  paths.
+- `BRAVE_BOOKMARKS_PATH` — an explicit bookmarks file, absolute or
+  `~`-relative, checked before the built-in paths (which stay as fallbacks).
+  Useful for custom or non-standard installs.
+
+```text
+BRAVE_BOOKMARKS_PROFILE="Profile 1"
+# or
+BRAVE_BOOKMARKS_PATH="~/.var/app/com.brave.Browser/config/BraveSoftware/Brave-Browser/Default/Bookmarks"
+```
+
+When neither is set, the source paths are exactly the defaults above.
+
 ---
 
 ## Chrome Bookmarks Export (`chrome-bookmarks/chrome-bookmarks-backup.sh`)
@@ -811,6 +833,30 @@ npm run backup:chrome-bookmarks
 - **HTML export**: `~/Exports/Exports_YYYY-MM-DD/chrome-bookmarks_YYYY-MM-DD.html`
 - **JSON copy**: `~/Exports/Exports_YYYY-MM-DD/chrome-bookmarks_YYYY-MM-DD.json`
 - **Logs**: `logs/chrome-bookmarks-backup-YYYYMMDD-HHMMSS.log`
+
+### Chrome Bookmarks Source Overrides
+
+By default the export reads the `Default` profile at
+`~/.config/google-chrome/Default/Bookmarks` (Linux, falling back to
+`AccountBookmarks`) or
+`~/Library/Application Support/Google/Chrome/Default/Bookmarks` (macOS,
+falling back to `AccountBookmarks`). Two optional `.env` variables change
+where it looks:
+
+- `CHROME_BOOKMARKS_PROFILE` — back up another profile directory, for example
+  `Profile 1`. The name replaces `Default` in the built-in Linux and macOS
+  paths, including the `AccountBookmarks` fallbacks.
+- `CHROME_BOOKMARKS_PATH` — an explicit bookmarks file, absolute or
+  `~`-relative, checked before the built-in paths (which stay as fallbacks).
+  Useful for custom or non-standard installs.
+
+```text
+CHROME_BOOKMARKS_PROFILE="Profile 1"
+# or
+CHROME_BOOKMARKS_PATH="~/snap/chromium/common/chromium/Default/Bookmarks"
+```
+
+When neither is set, the source paths are exactly the defaults above.
 
 ---
 
@@ -1510,6 +1556,8 @@ Logs include:
       `~/.config/BraveSoftware/Brave-Browser/Default/Bookmarks` (Linux) or
       `~/Library/Application Support/BraveSoftware/Brave-Browser/Default/Bookmarks`
       (macOS)
+    - For a non-default profile or custom install, set
+      `BRAVE_BOOKMARKS_PROFILE` or `BRAVE_BOOKMARKS_PATH` in `.env`
 
 11. **Brave Bookmarks: "Brave appears to be running"**
     - This is a warning, not a fatal error
@@ -1525,6 +1573,8 @@ Logs include:
     - Check that the bookmarks file exists at
       `~/.config/google-chrome/Default/Bookmarks` (Linux) or
       `~/Library/Application Support/Google/Chrome/Default/Bookmarks` (macOS)
+    - For a non-default profile or custom install, set
+      `CHROME_BOOKMARKS_PROFILE` or `CHROME_BOOKMARKS_PATH` in `.env`
 
 14. **Chrome Bookmarks: "Chrome appears to be running"**
     - This is a warning, not a fatal error

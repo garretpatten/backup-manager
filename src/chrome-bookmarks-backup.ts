@@ -1,5 +1,9 @@
 import { createBackupContext, resolveModuleRoot } from './backup-context.js';
-import { ChromiumBookmarksBackup, ChromiumBookmarksBackupConfig } from './chromium-bookmarks.js';
+import {
+  ChromiumBookmarksBackup,
+  ChromiumBookmarksBackupConfig,
+  resolveChromiumBookmarksSourcePaths,
+} from './chromium-bookmarks.js';
 import { BackupContext } from './types.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,6 +14,9 @@ export interface ChromeBookmarksBackupConfig {
   outputDir?: string;
   copyJson?: boolean;
 }
+
+export const CHROME_BOOKMARKS_PATH_ENV = 'CHROME_BOOKMARKS_PATH';
+export const CHROME_BOOKMARKS_PROFILE_ENV = 'CHROME_BOOKMARKS_PROFILE';
 
 const LINUX_BOOKMARKS_PATH = '.config/google-chrome/Default/Bookmarks';
 const LINUX_ACCOUNT_BOOKMARKS_PATH = '.config/google-chrome/Default/AccountBookmarks';
@@ -23,12 +30,17 @@ export class ChromeBookmarksBackup {
   async run(config: ChromeBookmarksBackupConfig): Promise<void> {
     const chromiumConfig: ChromiumBookmarksBackupConfig = {
       browserName: 'Chrome',
-      sourcePaths: [
-        path.join(config.homeDir, LINUX_BOOKMARKS_PATH),
-        path.join(config.homeDir, LINUX_ACCOUNT_BOOKMARKS_PATH),
-        path.join(config.homeDir, MACOS_BOOKMARKS_PATH),
-        path.join(config.homeDir, MACOS_ACCOUNT_BOOKMARKS_PATH),
-      ],
+      sourcePaths: resolveChromiumBookmarksSourcePaths(
+        config.homeDir,
+        [
+          LINUX_BOOKMARKS_PATH,
+          LINUX_ACCOUNT_BOOKMARKS_PATH,
+          MACOS_BOOKMARKS_PATH,
+          MACOS_ACCOUNT_BOOKMARKS_PATH,
+        ],
+        { pathEnv: CHROME_BOOKMARKS_PATH_ENV, profileEnv: CHROME_BOOKMARKS_PROFILE_ENV },
+        this.context.env,
+      ),
       outputPrefix: 'chrome-bookmarks',
       processPattern: 'chrome',
       homeDir: config.homeDir,

@@ -319,4 +319,113 @@ describe('ChromeBookmarksBackup', () => {
       'Chrome bookmarks file not found',
     );
   });
+
+  describe('source overrides', () => {
+    const homeDir = '/home/user';
+    const defaultBookmarks = `${homeDir}/.config/google-chrome/Default/Bookmarks`;
+    const profileBookmarks = `${homeDir}/.config/google-chrome/Profile 1/Bookmarks`;
+    const customBookmarks = '/home/user/custom/chrome/Bookmarks';
+    const exportedJson = `/home/user/Exports/Exports_2024-06-15/chrome-bookmarks_2024-06-15.json`;
+
+    function addFile(filePath: string, content = sampleBookmarksJson()): void {
+      fs.files.set(filePath, content);
+      fs.existsPaths.add(filePath);
+    }
+
+    function usedSource(filePath: string): boolean {
+      return logger.messages.some((m) => m.message === `Using bookmarks file: ${filePath}`);
+    }
+
+    it('keeps the default candidates when overrides are empty or whitespace', async () => {
+      addFile(defaultBookmarks);
+      addFile(profileBookmarks);
+      context.env = { CHROME_BOOKMARKS_PATH: '  ', CHROME_BOOKMARKS_PROFILE: '' };
+
+      await new ChromeBookmarksBackup(context).run({ homeDir, logDir: '/logs' });
+
+      expect(usedSource(defaultBookmarks)).toBe(true);
+    });
+
+    it('checks the CHROME_BOOKMARKS_PATH override before the default paths', async () => {
+      addFile(defaultBookmarks, '{}');
+      addFile(customBookmarks);
+      context.env = { CHROME_BOOKMARKS_PATH: customBookmarks };
+
+      await new ChromeBookmarksBackup(context).run({ homeDir, logDir: '/logs' });
+
+      expect(usedSource(customBookmarks)).toBe(true);
+      expect(fs.files.get(exportedJson)).toBe(sampleBookmarksJson());
+    });
+
+    it('expands a ~-relative CHROME_BOOKMARKS_PATH against the home directory', async () => {
+      addFile(customBookmarks);
+      context.env = { CHROME_BOOKMARKS_PATH: '~/custom/chrome/Bookmarks' };
+
+      await new ChromeBookmarksBackup(context).run({ homeDir, logDir: '/logs' });
+
+      expect(usedSource(customBookmarks)).toBe(true);
+    });
+
+    it('falls back to the default paths when the CHROME_BOOKMARKS_PATH override is missing', async () => {
+      addFile(defaultBookmarks);
+      context.env = { CHROME_BOOKMARKS_PATH: '/home/user/does-not-exist/Bookmarks' };
+
+      await new ChromeBookmarksBackup(context).run({ homeDir, logDir: '/logs' });
+
+      expect(usedSource(defaultBookmarks)).toBe(true);
+    });
+
+    it('reads the profile named by CHROME_BOOKMARKS_PROFILE instead of Default', async () => {
+      addFile(defaultBookmarks, '{}');
+      addFile(profileBookmarks);
+      context.env = { CHROME_BOOKMARKS_PROFILE: 'Profile 1' };
+
+      await new ChromeBookmarksBackup(context).run({ homeDir, logDir: '/logs' });
+
+      expect(usedSource(profileBookmarks)).toBe(true);
+      expect(fs.files.get(exportedJson)).toBe(sampleBookmarksJson());
+    });
+
+    it('applies CHROME_BOOKMARKS_PROFILE to the macOS path', async () => {
+      const macHome = '/Users/user';
+      const macProfile = `${macHome}/Library/Application Support/Google/Chrome/Profile 1/Bookmarks`;
+      addFile(`${macHome}/Library/Application Support/Google/Chrome/Default/Bookmarks`, '{}');
+      addFile(macProfile);
+      context.env = { CHROME_BOOKMARKS_PROFILE: 'Profile 1' };
+
+      await new ChromeBookmarksBackup(context).run({ homeDir: macHome, logDir: '/logs' });
+
+      expect(usedSource(macProfile)).toBe(true);
+    });
+
+    it('prefers CHROME_BOOKMARKS_PATH over the profile override', async () => {
+      addFile(profileBookmarks, '{}');
+      addFile(customBookmarks);
+      context.env = {
+        CHROME_BOOKMARKS_PATH: customBookmarks,
+        CHROME_BOOKMARKS_PROFILE: 'Profile 1',
+      };
+
+      await new ChromeBookmarksBackup(context).run({ homeDir, logDir: '/logs' });
+
+      expect(usedSource(customBookmarks)).toBe(true);
+    });
+
+    it('fails when the overridden profile has no bookmarks file', async () => {
+      addFile(defaultBookmarks);
+      context.env = { CHROME_BOOKMARKS_PROFILE: 'Profile 9' };
+
+      await expect(
+        new ChromeBookmarksBackup(context).run({ homeDir, logDir: '/logs' }),
+      ).rejects.toThrow('Chrome bookmarks file not found');
+    });
+
+    it('fails when the path override is missing and no default path exists', async () => {
+      context.env = { CHROME_BOOKMARKS_PATH: '/home/user/does-not-exist/Bookmarks' };
+
+      await expect(
+        new ChromeBookmarksBackup(context).run({ homeDir, logDir: '/logs' }),
+      ).rejects.toThrow('Chrome bookmarks file not found');
+    });
+  });
 });
