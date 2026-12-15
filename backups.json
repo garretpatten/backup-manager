@@ -13,6 +13,6 @@
     { "name": "spotify", "enabled": false },
     { "name": "todoist", "enabled": false },
     { "name": "proton-upload", "enabled": false },
-    { "name": "retention", "enabled": false }
+    { "name": "retention", "enabled": true }
   ]
 }

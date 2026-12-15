@@ -90,15 +90,15 @@ function spotifyCredentials(env: NodeJS.ProcessEnv): SpotifyOAuthCredentials {
  * but ship disabled: both modules are deprecated ports kept runnable
  * standalone (`npm run backup:spotify`, `npm run backup:todoist`) for the
  * day they are needed again. proton-upload and retention are the
- * registry's two post steps and also ship disabled: proton-upload uploads
- * the export archives to Proton Drive, running after every backup step
- * even when some of them failed, and is switched on per invocation with
- * `--upload-proton` (as `npm run backup:all-with-proton` does) or by
- * enabling it in backups.json. retention prunes expired local export
- * directories and logs (local-only: Proton Drive and the external drive
- * are never pruned), runs after proton-upload in the default step order,
- * and is switched on by enabling it in backups.json together with its
- * EXPORT_RETENTION_DAYS / LOG_RETENTION_DAYS settings.
+ * registry's two post steps: both run after every backup step, even when
+ * some of them failed. proton-upload ships disabled (switched on per
+ * invocation with `--upload-proton`, as `npm run backup:all-with-proton`
+ * does, or by enabling it in backups.json). retention ships enabled but
+ * inert: it prunes expired local export directories and logs (local-only:
+ * Proton Drive and the external drive are never pruned) only where
+ * EXPORT_RETENTION_DAYS / LOG_RETENTION_DAYS is set to a positive number,
+ * and runs after proton-upload in the default step order so uploads land
+ * before any local pruning.
  */
 export const orchestratedSteps: readonly BackupStepDescriptor[] = [
   {

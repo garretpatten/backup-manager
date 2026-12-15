@@ -785,20 +785,19 @@ describe('orchestratedSteps registry', () => {
     );
   });
 
-  it('ships every step enabled except the deprecated pair, the post steps, and the bookmark pair', async () => {
+  it('ships every step enabled except the deprecated pair, proton-upload, and the bookmark pair', async () => {
     const moduleRoot = resolveModuleRoot();
     const { config } = await loadBackupsConfig(new RealFileSystem(), moduleRoot, moduleRoot);
 
     // Browser bookmark sources live in desktop browser profiles, which
     // headless backup hosts do not have; machines that do can re-enable
-    // them with a project-level backups.json copy. The two post steps ship
-    // disabled for the same reason: both are opt-in additions (cloud
-    // upload, local pruning) rather than backups themselves.
+    // them with a project-level backups.json copy. proton-upload stays
+    // disabled because its CLI prerequisites are per-machine; retention
+    // ships enabled — its deletion gate is the per-machine .env window.
     const disabled = new Set([
       'spotify',
       'todoist',
       'proton-upload',
-      'retention',
       'brave-bookmarks',
       'chrome-bookmarks',
     ]);

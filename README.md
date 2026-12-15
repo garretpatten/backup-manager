@@ -75,10 +75,10 @@ logs land in the submodule's `logs/` directory, exactly as before the extraction
 - **Proton Drive upload** (optional, disabled by default): uploads the export
   archives to an `Exports` folder in Proton Drive via the official Proton
   Drive CLI, idempotently skipping files that are already uploaded
-- **Retention** (optional, disabled by default): prunes dated `Exports_*`
-  directories and timestamped `logs/` files older than a configured number
-  of days — local copies only; Proton Drive and external-drive copies are
-  never pruned
+- **Retention** (optional): prunes dated `Exports_*` directories and
+  timestamped `logs/` files older than a configured number of days — local
+  copies only, Proton Drive and external-drive copies are never pruned, and
+  nothing is deleted unless the retention days are set
 - **Orchestration**: `run-all` executes the steps listed in `backups.json`
   sequentially, skips disabled steps and steps missing credentials, and
   reports per-step status with combined logging
@@ -340,8 +340,10 @@ To run all backups and then upload in one pass, see
 
 Opt-in pruning of dated export directories and timestamped run logs. Both
 retention windows are **off by default**: an unset, empty, zero, negative, or
-invalid setting never deletes anything, and the `retention` orchestrated step
-ships disabled in `backups.json`.
+invalid setting never deletes anything. The `retention` step ships enabled in
+the committed `backups.json` but stays inert until a window is set in `.env`
+— the per-machine windows are the deletion gate, so other deployments remain
+safe by default.
 
 Retention is deliberately **local-only**. It prunes exactly two things:
 
@@ -388,10 +390,12 @@ npm run retention:prune
 ./retention/retention-prune.sh
 ```
 
-Or enable the `retention` step in your project-root `backups.json` (see
-[Run All Backups](#run-all-backups)); it then runs at the end of
-`npm run backup:all` — after `proton-upload` in the default step order, so
-local pruning happens only after the day's exports have been uploaded.
+The `retention` step ships enabled in the committed `backups.json`, so once a
+window is set in `.env` it runs at the end of `npm run backup:all` — after
+`proton-upload` in the default step order, so local pruning happens only after
+the day's exports have been uploaded. A deployment that wants it off (a
+submodule consumer, for example) sets `"enabled": false` for it in a
+project-root `backups.json` copy.
 
 ### Retention Output
 
@@ -1450,21 +1454,21 @@ with an `enabled` flag:
 
 The thirteen orchestrated steps and the credentials each requires:
 
-| Step               | Required credentials                                                     |
-| ------------------ | ------------------------------------------------------------------------ |
-| `code-local`       | none (`GITHUB_TOKEN` optional for private repositories)                  |
-| `code-gitlab`      | `GITLAB_TOKEN`, `GITLAB_NAMESPACE`                                       |
-| `notion`           | `NOTION_API_TOKEN`                                                       |
-| `brave-bookmarks`  | none                                                                     |
-| `chrome-bookmarks` | none                                                                     |
-| `obsidian-notes`   | none                                                                     |
-| `google-calendar`  | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`       |
-| `google-tasks`     | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`       |
-| `google-contacts`  | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`       |
-| `spotify`          | `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`, `SPOTIFY_REFRESH_TOKEN`    |
-| `todoist`          | `TODOIST_API_TOKEN`                                                      |
-| `proton-upload`    | none (post step; the CLI binary and its sign-in are the prerequisites)   |
-| `retention`        | none (post step; enable it in `backups.json` and set the retention days) |
+| Step               | Required credentials                                                        |
+| ------------------ | --------------------------------------------------------------------------- |
+| `code-local`       | none (`GITHUB_TOKEN` optional for private repositories)                     |
+| `code-gitlab`      | `GITLAB_TOKEN`, `GITLAB_NAMESPACE`                                          |
+| `notion`           | `NOTION_API_TOKEN`                                                          |
+| `brave-bookmarks`  | none                                                                        |
+| `chrome-bookmarks` | none                                                                        |
+| `obsidian-notes`   | none                                                                        |
+| `google-calendar`  | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`          |
+| `google-tasks`     | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`          |
+| `google-contacts`  | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`          |
+| `spotify`          | `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`, `SPOTIFY_REFRESH_TOKEN`       |
+| `todoist`          | `TODOIST_API_TOKEN`                                                         |
+| `proton-upload`    | none (post step; the CLI binary and its sign-in are the prerequisites)      |
+| `retention`        | none (post step; set the retention days in `.env` — unset or zero disables) |
 
 The `spotify` and `todoist` steps are deprecated modules: both are
 registered above but ship disabled (`"enabled": false`) in the committed
@@ -1474,19 +1478,19 @@ without checking credentials. Flip the flag in your project-root
 `npm run backup:spotify` and `npm run backup:todoist` scripts bypass
 `backups.json` entirely and always run.
 
-The `proton-upload` and `retention` steps also ship disabled. They are the
-registry's two **post steps**: both run after every backup step, even when
-some of them failed. `proton-upload` ensures the exports of the backups that
-did succeed still reach Proton Drive; plain `npm run backup:all` never
-uploads anything, and the step runs only via the `--upload-proton`
-invocation override (`npm run backup:all-with-proton`) or by setting
-`"enabled": true` for it in your project-root `backups.json`. `retention`
-(see [Retention](#retention-retentionretention-prunesh)) prunes expired
-local export directories and logs — local-only, never Proton Drive or the
-external drive — and runs only when enabled in your project-root
-`backups.json` with `EXPORT_RETENTION_DAYS` and/or `LOG_RETENTION_DAYS`
-set; it is listed after `proton-upload` in the default step order so local
-pruning happens after the day's uploads.
+The `proton-upload` and `retention` steps are the registry's two **post
+steps**: both run after every backup step, even when some of them failed.
+`proton-upload` ensures the exports of the backups that did succeed still
+reach Proton Drive; it ships disabled, so plain `npm run backup:all` never
+uploads anything — the step runs only via the `--upload-proton` invocation
+override (`npm run backup:all-with-proton`) or by setting `"enabled": true`
+for it in your project-root `backups.json`. `retention` (see
+[Retention](#retention-retentionretention-prunesh)) ships **enabled** in the
+committed `backups.json` and prunes expired local export directories and
+logs — local-only, never Proton Drive or the external drive — but only where
+`.env` sets `EXPORT_RETENTION_DAYS` and/or `LOG_RETENTION_DAYS`; it is
+listed after `proton-upload` in the default step order so local pruning
+happens after the day's uploads.
 
 An enabled step whose credentials are unset or empty is skipped with a
 warning — `SKIPPED (no credentials)` — instead of failing with confusing API
@@ -1764,8 +1768,8 @@ Logs include:
     - Make sure the configured directory exists and is readable
 
 27. **Retention: expected entries were not pruned**
-    - Check that the `retention` step is enabled in your project-root
-      `backups.json` (it ships disabled) and the relevant
+    - Check that the `retention` step is not disabled in your project-root
+      `backups.json` (the committed config enables it) and the relevant
       `EXPORT_RETENTION_DAYS` / `LOG_RETENTION_DAYS` is set to a positive
       number
     - Only entries whose names carry a parsable date are ever pruned;
@@ -1827,10 +1831,10 @@ crontab -e
 # wrap the run in a D-Bus session, e.g.:
 #   dbus-run-session -- npm run proton:upload
 #
-# Prune old local exports and logs once the retention settings are
-# configured — either standalone at a fixed time, or as the final post step
-# of backup:all once the retention step is enabled in backups.json (the
-# recommended order, after proton-upload):
+# Pruning runs as the final post step of backup:all (enabled in the
+# committed backups.json, gated per machine by the EXPORT_RETENTION_DAYS /
+# LOG_RETENTION_DAYS settings in .env, after proton-upload). The standalone
+# prune below also works on its own schedule:
 # 0 13 * * * cd /path/to/backup-manager && npm run retention:prune
 ```
 
