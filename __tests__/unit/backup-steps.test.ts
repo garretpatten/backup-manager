@@ -13,6 +13,7 @@ import { LocalBackup } from '../../src/local-backup.js';
 import { NotionBackup } from '../../src/notion-backup.js';
 import { ObsidianNotesBackup } from '../../src/obsidian-notes-backup.js';
 import { ProtonDriveUpload } from '../../src/proton-drive-upload.js';
+import { Retention } from '../../src/retention.js';
 import { SpotifyBackup } from '../../src/spotify-backup.js';
 import { TodoistBackup } from '../../src/todoist-backup.js';
 import {
@@ -51,6 +52,7 @@ const modulePrototypes = [
   SpotifyBackup.prototype,
   TodoistBackup.prototype,
   ProtonDriveUpload.prototype,
+  Retention.prototype,
 ] as const;
 
 function step(name: string) {
@@ -357,6 +359,47 @@ describe('orchestratedSteps wiring', () => {
       logDir,
       binary: '/usr/local/bin/pd-cli',
       remoteDir: '/my-files/Backups',
+    });
+  });
+
+  it('wires retention with both windows disabled when the env is unset', async () => {
+    await step('retention').run(context);
+
+    expect(capturedConfig(Retention.prototype)).toEqual({
+      homeDir: '/home/user',
+      logDir,
+      exportRetentionDays: 0,
+      logRetentionDays: 0,
+    });
+  });
+
+  it('wires retention windows from the env, with invalid values falling back to disabled', async () => {
+    Object.assign(env, {
+      EXPORT_RETENTION_DAYS: '30',
+      LOG_RETENTION_DAYS: '14',
+    });
+
+    await step('retention').run(context);
+
+    expect(capturedConfig(Retention.prototype)).toEqual({
+      homeDir: '/home/user',
+      logDir,
+      exportRetentionDays: 30,
+      logRetentionDays: 14,
+    });
+
+    Object.assign(env, {
+      EXPORT_RETENTION_DAYS: '30d',
+      LOG_RETENTION_DAYS: '-1',
+    });
+
+    await step('retention').run(context);
+
+    expect(capturedConfig(Retention.prototype)).toEqual({
+      homeDir: '/home/user',
+      logDir,
+      exportRetentionDays: 0,
+      logRetentionDays: -1,
     });
   });
 

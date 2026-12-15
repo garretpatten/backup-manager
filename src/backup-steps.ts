@@ -11,6 +11,12 @@ import { LocalBackup, LocalBackupConfig } from './local-backup.js';
 import { NotionBackup, NotionBackupConfig } from './notion-backup.js';
 import { ObsidianNotesBackup, ObsidianNotesBackupConfig } from './obsidian-notes-backup.js';
 import { ProtonDriveUpload, ProtonDriveUploadConfig } from './proton-drive-upload.js';
+import {
+  EXPORT_RETENTION_DAYS_ENV,
+  LOG_RETENTION_DAYS_ENV,
+  Retention,
+  RetentionConfig,
+} from './retention.js';
 import { SpotifyBackup, SpotifyBackupConfig } from './spotify-backup.js';
 import { SpotifyOAuthCredentials } from './spotify-auth.js';
 import { TodoistBackup, TodoistBackupConfig } from './todoist-backup.js';
@@ -83,11 +89,16 @@ function spotifyCredentials(env: NodeJS.ProcessEnv): SpotifyOAuthCredentials {
  * `npm run backup:code-gitlab-cleanup`. spotify and todoist are registered
  * but ship disabled: both modules are deprecated ports kept runnable
  * standalone (`npm run backup:spotify`, `npm run backup:todoist`) for the
- * day they are needed again. proton-upload is the registry's one post step
- * and also ships disabled: it uploads the export archives to Proton Drive,
- * running after every backup step even when some of them failed, and is
- * switched on per invocation with `--upload-proton` (as
- * `npm run backup:all-with-proton` does) or by enabling it in backups.json.
+ * day they are needed again. proton-upload and retention are the
+ * registry's two post steps and also ship disabled: proton-upload uploads
+ * the export archives to Proton Drive, running after every backup step
+ * even when some of them failed, and is switched on per invocation with
+ * `--upload-proton` (as `npm run backup:all-with-proton` does) or by
+ * enabling it in backups.json. retention prunes expired local export
+ * directories and logs (local-only: Proton Drive and the external drive
+ * are never pruned), runs after proton-upload in the default step order,
+ * and is switched on by enabling it in backups.json together with its
+ * EXPORT_RETENTION_DAYS / LOG_RETENTION_DAYS settings.
  */
 export const orchestratedSteps: readonly BackupStepDescriptor[] = [
   {
@@ -245,6 +256,19 @@ export const orchestratedSteps: readonly BackupStepDescriptor[] = [
         remoteDir: context.env.PROTON_DRIVE_EXPORTS_DIR || undefined,
       };
       await new ProtonDriveUpload(context).run(config);
+    },
+  },
+  {
+    name: 'retention',
+    kind: 'post',
+    run: async (context) => {
+      const config: RetentionConfig = {
+        homeDir: homeDir(context.env),
+        logDir: logDir(),
+        exportRetentionDays: numEnv(context.env, EXPORT_RETENTION_DAYS_ENV, 0),
+        logRetentionDays: numEnv(context.env, LOG_RETENTION_DAYS_ENV, 0),
+      };
+      await new Retention(context).run(config);
     },
   },
 ];

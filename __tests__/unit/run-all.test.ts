@@ -785,32 +785,35 @@ describe('orchestratedSteps registry', () => {
     );
   });
 
-  it('ships every step enabled except the deprecated pair, the upload post step, and the bookmark pair', async () => {
+  it('ships every step enabled except the deprecated pair, the post steps, and the bookmark pair', async () => {
     const moduleRoot = resolveModuleRoot();
     const { config } = await loadBackupsConfig(new RealFileSystem(), moduleRoot, moduleRoot);
 
     // Browser bookmark sources live in desktop browser profiles, which
     // headless backup hosts do not have; machines that do can re-enable
-    // them with a project-level backups.json copy.
+    // them with a project-level backups.json copy. The two post steps ship
+    // disabled for the same reason: both are opt-in additions (cloud
+    // upload, local pruning) rather than backups themselves.
     const disabled = new Set([
       'spotify',
       'todoist',
       'proton-upload',
+      'retention',
       'brave-bookmarks',
       'chrome-bookmarks',
     ]);
     expect(config.modules.every((m) => m.enabled === !disabled.has(m.name))).toBe(true);
   });
 
-  it('ships exactly one post step: proton-upload', () => {
+  it('ships exactly two post steps: proton-upload then retention', () => {
     const post = orchestratedSteps.filter((step) => step.kind === 'post');
-    expect(post.map((step) => step.name)).toEqual(['proton-upload']);
+    expect(post.map((step) => step.name)).toEqual(['proton-upload', 'retention']);
   });
 
   it('runs every other step as a backup by default', () => {
     expect(
       orchestratedSteps
-        .filter((step) => step.name !== 'proton-upload')
+        .filter((step) => step.kind !== 'post')
         .every((step) => (step.kind ?? 'backup') === 'backup'),
     ).toBe(true);
   });

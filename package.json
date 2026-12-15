@@ -24,6 +24,7 @@
     "backup:all-with-proton": "tsx src/run-all.ts --upload-proton",
     "backups": "tsx src/run-all.ts",
     "proton:upload": "tsx src/proton-drive-upload.ts",
+    "retention:prune": "tsx src/retention.ts",
     "status": "tsx src/status.ts",
     "lint": "npm run lint:prettier && npm run lint:markdown && npm run lint:yaml",
     "lint:prettier": "prettier --check .",
